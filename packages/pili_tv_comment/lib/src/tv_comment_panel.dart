@@ -90,26 +90,30 @@ class TvCommentPanel extends ConsumerWidget {
     required IconData icon,
     required String message,
     Widget? action,
-  }) => FittedBox(
-    fit: BoxFit.scaleDown,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Icon(icon, size: 56, color: TvPalette.onBackgroundMuted),
-        const SizedBox(height: TvSpacing.md),
-        Text(
-          message,
-          style: const TextStyle(
-            color: TvPalette.onBackground,
-            fontSize: 22,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        if (action != null) ...<Widget>[
+  }) => Center(
+    // Explicitly centered: the panel is a fixed-width column, and its state
+    // widget used to sit wherever the parent's constraints put it.
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(icon, size: 56, color: TvPalette.onBackgroundMuted),
           const SizedBox(height: TvSpacing.md),
-          action,
+          Text(
+            message,
+            style: const TextStyle(
+              color: TvPalette.onBackground,
+              fontSize: 22,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (action != null) ...<Widget>[
+            const SizedBox(height: TvSpacing.md),
+            action,
+          ],
         ],
-      ],
+      ),
     ),
   );
 }

@@ -285,17 +285,15 @@ class TvShellState extends State<TvShell> {
           child: TvNavigation(
             child: AnimatedBuilder(
               animation: _backdrop,
-              builder: (BuildContext context, Widget? child) {
-                final String? url = _backdrop.coverUrl;
-                return Stack(
-                  fit: StackFit.expand,
-                  children: <Widget>[
-                    // Full-bleed background, spanning sidebar and content.
-                    if (url != null) TvFocusBackdrop(coverUrl: url),
-                    child!,
-                  ],
-                );
-              },
+              builder: (BuildContext context, Widget? child) => Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  // Full-bleed background, spanning sidebar and content.
+                  // The layer cross-fades when the focused cover changes.
+                  TvBackdropLayer(coverUrl: _backdrop.coverUrl),
+                  child!,
+                ],
+              ),
               // Built once: cover changes only rebuild the backdrop layer.
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -413,15 +411,12 @@ class TvShellState extends State<TvShell> {
         onFocusChanged: (bool focused) {
           if (focused) widget.onSelect(index);
         },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
+        // Selection is expressed by the indicator, icon and label only;
+        // a filled background behind the item would compete with the backdrop.
+        child: Container(
           padding: const EdgeInsets.symmetric(
             horizontal: TvSpacing.xs,
             vertical: 6,
-          ),
-          decoration: BoxDecoration(
-            color: selected ? TvPalette.surfaceRaised : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
           ),
           child: Row(
             children: <Widget>[

@@ -16,6 +16,22 @@ import 'package:pili_tv_detail/src/tv_detail_page.dart' as _i2;
 import 'package:pili_tv_detail/src/tv_detail_sections.dart' as _i1;
 
 /// generated route for
+/// [_i1.TvDetailCommentsPage]
+class TvDetailCommentsRoute extends _i3.PageRouteInfo<void> {
+  const TvDetailCommentsRoute({List<_i3.PageRouteInfo>? children})
+    : super(TvDetailCommentsRoute.name, initialChildren: children);
+
+  static const String name = 'TvDetailCommentsRoute';
+
+  static _i3.PageInfo page = _i3.PageInfo(
+    name,
+    builder: (data) {
+      return const _i1.TvDetailCommentsPage();
+    },
+  );
+}
+
+/// generated route for
 /// [_i1.TvDetailEpisodesPage]
 class TvDetailEpisodesRoute extends _i3.PageRouteInfo<void> {
   const TvDetailEpisodesRoute({List<_i3.PageRouteInfo>? children})

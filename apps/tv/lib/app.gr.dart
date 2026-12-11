@@ -83,22 +83,6 @@ class TvCategoryFeedRouteArgs {
 }
 
 /// generated route for
-/// [_i2.TvHomeFeedPage]
-class TvHomeFeedRoute extends _i3.PageRouteInfo<void> {
-  const TvHomeFeedRoute({List<_i3.PageRouteInfo>? children})
-    : super(TvHomeFeedRoute.name, initialChildren: children);
-
-  static const String name = 'TvHomeFeedRoute';
-
-  static _i3.PageInfo page = _i3.PageInfo(
-    name,
-    builder: (data) {
-      return const _i2.TvHomeFeedPage();
-    },
-  );
-}
-
-/// generated route for
 /// [_i2.TvMinePage]
 class TvMineRoute extends _i3.PageRouteInfo<void> {
   const TvMineRoute({List<_i3.PageRouteInfo>? children})

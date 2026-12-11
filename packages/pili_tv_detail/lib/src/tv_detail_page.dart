@@ -33,10 +33,16 @@ abstract class TvDetailHost {
   void focusPlayer();
 
   Widget buildOverview(BuildContext context);
+
+  /// Right-hand panel content for one of the detail tabs.
+  Widget buildDetailTab(BuildContext context, DetailTab tab);
+
   Widget buildEpisodes(BuildContext context);
-  Widget buildRelated(BuildContext context);
   Widget buildFullscreen({required VoidCallback onToggleFullscreen});
 }
+
+/// The two parallel panes on the right of the detail page.
+enum DetailTab { comments, related }
 
 /// Makes [TvDetailHost] visible to the nested `AutoRouter` pages.
 class TvDetailHostScope extends InheritedWidget {
@@ -67,11 +73,12 @@ class TvDetailHostScope extends InheritedWidget {
 /// Layout is built for the remote, not for a pointer:
 ///
 /// * The video owns the left column, enlarged 16:9, with a compact metadata
-///   strip and a short description directly underneath it.
-/// * The remaining left-column height is a vertically scrolling comment list.
-/// * The right column is a full-height vertical related-video list. Picking one
-///   pushes a new detail route, which is what "browse away from this video"
-///   means on a TV. Same-uploader videos live on the episodes section instead.
+///   strip and a short description directly underneath it. No other content
+///   competes with the picture on this side.
+/// * The right column starts with a focus-selectable tab rail and switches
+///   between comments and related videos through a nested `AutoTabsRouter`.
+///   Picking a related video pushes a new detail route; same-uploader videos
+///   live on the episodes section.
 @RoutePage()
 class TvDetailPage extends ConsumerStatefulWidget {
   const TvDetailPage({super.key, @PathParam() required this.bvid});
@@ -89,21 +96,13 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
   static const double _edgeInset = 14;
 
   /// Keep the related column readable without shrinking the preview.
-  static const double _relatedPanelWidth = 460;
-  static const double _relatedPanelRatio = 0.30;
+  /// Narrower than before so the picture can run wider edge-to-edge.
+  static const double _relatedPanelWidth = 380;
+  static const double _relatedPanelRatio = 0.26;
   static const double _relatedColumnTextHeight = 82;
-  static const double _bottomCardWidth = 300;
-  static const double _relatedTileHeight =
-      _bottomCardWidth * 9 / 16 + _relatedColumnTextHeight;
-  static const int _bottomRowMax = 20;
   static const int _hostPanelMax = 12;
   static const double _metaStripHeight = 28;
   static const double _descriptionHeight = 20;
-
-  /// Reserve the same compact strip in every comment state.
-  static const double _minCommentsHeight = 96;
-
-  final FocusNode _backFocusNode = FocusNode(debugLabel: 'TvDetail-back');
 
   /// Inline player controls; also the focus target restored after fullscreen.
   final FocusNode _playerFocusNode = FocusNode(debugLabel: 'TvDetail-player');
@@ -113,11 +112,18 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     debugLabel: 'TvDetail-fullscreen',
   );
 
-  /// First comment card; ArrowLeft from the related column lands here (or on
-  /// the player when there are no comments to focus).
+  /// First comment card; ArrowLeft from the right-hand tab panel lands here.
   final FocusNode _commentsFocusNode = FocusNode(
     debugLabel: 'TvDetail-comments',
   );
+
+  /// First related card. ArrowRight off the rail lands here (per tab, so the
+  /// rail always hands the remote to a *visible* card instead of an invisible
+  /// placeholder node that could not be seen or left again).
+  final FocusNode _relatedFocusNode = FocusNode(debugLabel: 'TvDetail-related');
+
+  /// Keeps the two-pane tab rail focusable from either side.
+  final TvChoiceRailController _tabRailController = TvChoiceRailController();
 
   /// The video on screen. Starts at the route argument and changes when the
   /// user picks something from either list on this page.
@@ -168,10 +174,10 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _backFocusNode.dispose();
     _playerFocusNode.dispose();
     _fullscreenFocusNode.dispose();
     _commentsFocusNode.dispose();
+    _relatedFocusNode.dispose();
     _playback?.dispose();
     super.dispose();
   }
@@ -233,7 +239,12 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
       body: TvVideoPlayer(
         controller: playback,
         posterUrl: model.coverUrl,
+        title: model.title,
         fullscreen: true,
+        // The inline page keeps its own node; this page has to claim the remote
+        // as soon as it mounts, otherwise no node is focused and every key
+        // (including ArrowDown onto the control bar) goes nowhere.
+        autofocus: true,
         primaryFocusNode: _fullscreenFocusNode,
         onToggleFullscreen: onToggleFullscreen,
       ),
@@ -272,8 +283,9 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     );
   }
 
-  /// Overview section: header, then a split of player + comments (left) and a
-  /// full-height related column (right).
+  /// Overview section: an edge-to-edge split of player + info (left) and a
+  /// full-height tab panel (right). There is no title row — the picture starts
+  /// at the top bezel and the video title lives in the player's control bar.
   @override
   Widget buildOverview(BuildContext context) {
     final AsyncValue<VideoDetailModel> detail = _detail;
@@ -281,30 +293,32 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     final VoidCallback toggleFullscreen = () {
       // Use the section context: the fullscreen route belongs to the detail
       // page's own nested stack, not to the shell's content stack.
-      context.router.push(TvDetailFullscreenRoute()).then((_) {
-        focusFullscreen();
-      });
+      // The pushed page autofocuses its own surface; the extra request covers
+      // the frame where the route is still being mounted. (This used to hang
+      // off `push(...).then`, which fires on *pop* — so the fullscreen page
+      // never had a focused surface and its control bar could not be reached.)
+      context.router.push(TvDetailFullscreenRoute());
+      focusFullscreen();
     };
+    // Back has no header pill any more: the remote's Back key is handled by
+    // the section's TvBackScope, and the control bar offers a text "Back".
+    final VoidCallback exit = () => context.router.root.maybePop();
+    final Size size = MediaQuery.sizeOf(context);
     return Scaffold(
-      body: SafeArea(
-        child: DecoratedBox(
-          decoration: const BoxDecoration(color: TvPalette.background),
-          child: Padding(
-            padding: _pageInsets(context),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                _buildHeader(detail, model),
-                const SizedBox(height: TvSpacing.md - 2),
-                Expanded(
-                  child: _buildBody(
-                    detail,
-                    model,
-                    onToggleFullscreen: toggleFullscreen,
-                  ),
-                ),
-              ],
-            ),
+      body: DecoratedBox(
+        decoration: const BoxDecoration(color: TvPalette.background),
+        // A small margin on all four sides (overscan-safe), then the preview
+        // and the recommendation column split whatever is left.
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: (size.width * 0.025).clamp(16.0, 40.0),
+            vertical: (size.height * 0.02).clamp(12.0, 28.0),
+          ),
+          child: _buildBody(
+            detail,
+            model,
+            onToggleFullscreen: toggleFullscreen,
+            onExit: exit,
           ),
         ),
       ),
@@ -342,40 +356,51 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     );
   }
 
-  /// Related section: the complete recommendation list in a focus grid-like
-  /// wrap, reusing the same card builder as the overview rail.
+  /// Right-hand tab content, rendered inside the nested tab router.
+  ///
+  /// The tab pages themselves stay thin: all payloads come from the host so a
+  /// video switch never has to rebuild the whole detail page.
   @override
-  Widget buildRelated(BuildContext context) {
+  Widget buildDetailTab(BuildContext context, DetailTab tab) {
     final VideoDetailModel? model = _lastModel;
-    if (model == null) {
-      return _buildSectionScaffold(
-        context: context,
-        title: _labels.related,
-        child: _buildDetailState(_detail),
-      );
-    }
-    final List<VideoCardModel> items = _bottomItems(model);
-    return _buildSectionScaffold(
-      context: context,
-      title: _labels.related,
-      child: items.isEmpty
-          ? _buildState(Icons.video_library_outlined, _labels.noRelated)
-          : SingleChildScrollView(
+    if (model == null) return _buildDetailState(_detail);
+    switch (tab) {
+      case DetailTab.comments:
+        return TvCommentPanel(aid: model.aid, focusNode: _commentsFocusNode);
+      case DetailTab.related:
+        final List<VideoCardModel> items = _bottomItems(model);
+        if (items.isEmpty) {
+          return _buildState(Icons.video_library_outlined, _labels.noRelated);
+        }
+        return LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final double cardWidth = math.max(
+              0.0,
+              constraints.maxWidth - 2 * _edgeInset,
+            );
+            return SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: _edgeInset),
-              child: Wrap(
-                spacing: TvSpacing.md,
-                runSpacing: TvSpacing.md,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  for (final VideoCardModel video in items)
-                    SizedBox(
-                      width: _bottomCardWidth,
-                      height: _relatedTileHeight,
-                      child: _buildRelatedCard(video),
+                  for (int index = 0; index < items.length; index++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: TvSpacing.sm),
+                      child: SizedBox(
+                        width: cardWidth,
+                        height: cardWidth * 9 / 16 + _relatedColumnTextHeight,
+                        child: _buildRelatedCard(
+                          items[index],
+                          focusNode: index == 0 ? _relatedFocusNode : null,
+                        ),
+                      ),
                     ),
                 ],
               ),
-            ),
-    );
+            );
+          },
+        );
+    }
   }
 
   Widget _buildSectionScaffold({
@@ -473,77 +498,13 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     );
   }
 
-  Widget _buildHeader(
-    AsyncValue<VideoDetailModel> detail,
-    VideoDetailModel? model,
-  ) {
-    final String? title = model?.title.trim();
-    final TextStyle? titleStyle = Theme.of(context).textTheme.headlineMedium
-        ?.copyWith(
-          color: TvPalette.onBackground,
-          fontWeight: FontWeight.w700,
-          fontSize: 24,
-        );
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: <Widget>[
-        // Geometric focus sends Right past the control bar (its first buttons
-        // sit to the *left* of this button), so the header hands the remote
-        // straight to the player instead of jumping into the rail below.
-        Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          onKeyEvent: (FocusNode node, KeyEvent event) {
-            if (event is KeyUpEvent) return KeyEventResult.ignored;
-            if (event.logicalKey != LogicalKeyboardKey.arrowRight) {
-              return KeyEventResult.ignored;
-            }
-            if (!_backFocusNode.hasFocus || _playerFocusNode.context == null) {
-              return KeyEventResult.ignored;
-            }
-            _playerFocusNode.requestFocus();
-            return KeyEventResult.handled;
-          },
-          child: TvFocusable(
-            focusNode: _backFocusNode,
-            autofocus: true,
-            // Leaves the page outright, discarding the in-page history: only
-            // the remote's Back key walks that history. This section's nearest
-            // router is the detail page's nested stack, so pop the *root*
-            // stack to actually leave the full-screen detail route.
-            onActivate: () => context.router.root.maybePop(),
-            child: _buildBackPill(),
-          ),
-        ),
-        const SizedBox(width: TvSpacing.lg),
-        Expanded(
-          child: Text(
-            (title == null || title.isEmpty) ? _labels.detail : title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: titleStyle,
-          ),
-        ),
-        if (_history.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(left: TvSpacing.md),
-            child: _Pill(
-              icon: Icons.history_rounded,
-              label: _labels.backToPrevious,
-            ),
-          ),
-      ],
-    );
-  }
-
-  /// One row: left column owns player + info + comments, right column is a
-  /// full-height related list. The old bottom rail is gone, so its height is
-  /// now available to the player and the comment list.
+  /// One row: the left column owns the player and its information, the right
+  /// column owns the auto_route tab panel.
   Widget _buildBody(
     AsyncValue<VideoDetailModel> detail,
     VideoDetailModel? model, {
     required VoidCallback onToggleFullscreen,
+    required VoidCallback onExit,
   }) {
     if (model == null) return _buildDetailState(detail);
     if (model.title.trim().isEmpty && model.coverUrl.trim().isEmpty) {
@@ -561,93 +522,120 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Expanded(
-              child: _buildStage(model, onToggleFullscreen: onToggleFullscreen),
+              child: _buildStage(
+                model,
+                onToggleFullscreen: onToggleFullscreen,
+                onExit: onExit,
+              ),
             ),
             const SizedBox(width: TvSpacing.lg),
-            SizedBox(
-              width: panelWidth,
-              child: _buildRelatedPanel(model, panelWidth),
-            ),
+            SizedBox(width: panelWidth, child: _buildDetailTabs(model)),
           ],
         );
       },
     );
   }
 
-  /// Player, compact info and the rest of the height for comments.
+  /// Player and video information fill the whole left column.
   ///
-  /// The 16:9 player is capped by both the column width and a height budget
-  /// that leaves room for the info block and a usable comment list, but never
-  /// drops below [_playerMinHeightRatio] of the column height. It is centred
-  /// so a wide viewport grows the picture instead of stretching it.
+  /// The player takes every pixel left above the compact info strip and
+  /// letterboxes the 16:9 picture inside itself (black fill), so the preview
+  /// area is fully used no matter the panel's aspect ratio.
   Widget _buildStage(
     VideoDetailModel model, {
     required VoidCallback onToggleFullscreen,
+    required VoidCallback onExit,
   }) {
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final bool hasDescription = model.description.trim().isNotEmpty;
-        final double infoHeight =
-            _metaStripHeight +
-            (hasDescription ? _descriptionHeight : 0) +
-            TvSpacing.xs;
-        // The panel owns loading / error / empty / data states. Reserving the
-        // same compact strip for every state keeps the player's geometry stable
-        // while comments load or fail.
-        const double commentsReserve = _minCommentsHeight;
-        // The preview is the hero: fill the left column's full width (16:9) and
-        // only shrink when the vertical budget cannot fit the comment strip.
-        // Width-first keeps the picture dominant on a wide 16:9 TV instead of
-        // being pinched by a height ratio.
-        final double fullWidthHeight = constraints.maxWidth * 9 / 16;
-        final double heightCap =
-            constraints.maxHeight - infoHeight - TvSpacing.sm - commentsReserve;
-        final double playerHeight = math.max(
-          0,
-          math.min(fullWidthHeight, heightCap),
-        );
-        final double playerWidth = playerHeight * 16 / 9;
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            SizedBox(
-              width: playerWidth,
-              child: AspectRatio(
-                aspectRatio: 16 / 9,
-                child: _buildPlayer(
-                  model,
-                  onToggleFullscreen: onToggleFullscreen,
-                ),
+    final bool hasDescription = model.description.trim().isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Expanded(
+          child: _buildPlayer(
+            model,
+            onToggleFullscreen: onToggleFullscreen,
+            onExit: onExit,
+          ),
+        ),
+        const SizedBox(height: TvSpacing.sm),
+        SizedBox(height: _metaStripHeight, child: _buildMetaStrip(model)),
+        if (hasDescription) ...<Widget>[
+          const SizedBox(height: TvSpacing.xs),
+          SizedBox(
+            height: _descriptionHeight,
+            child: Text(
+              model.description,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: TvPalette.onBackgroundMuted,
+                height: 1.4,
               ),
             ),
-            const SizedBox(height: TvSpacing.sm),
-            SizedBox(height: _metaStripHeight, child: _buildMetaStrip(model)),
-            if (hasDescription) ...<Widget>[
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Right-hand pane: a focus-selectable rail driving a nested auto_route
+  /// tab router. Both panes are real child routes of the overview section, so
+  /// focus and loading states survive repeated tab switches.
+  Widget _buildDetailTabs(VideoDetailModel model) {
+    final Translations t = Translations.of(context);
+    return AutoTabsRouter(
+      routes: const <PageRouteInfo>[
+        TvDetailRelatedRoute(),
+        TvDetailCommentsRoute(),
+      ],
+      builder: (BuildContext context, Widget child) {
+        final TabsRouter tabs = AutoTabsRouter.of(context);
+        // The boundary has to wrap the rail *and* the panel: ArrowLeft off the
+        // rail asks `TvPaneBoundary.maybeOf` for the pane on its left, and when
+        // the rail sat outside the boundary that lookup found nothing — focus
+        // stayed on the tab and the preview (and the fullscreen button inside
+        // it) became unreachable.
+        return TvPaneBoundary(
+          onExitLeft: () {
+            _playerFocusNode.requestFocus();
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              TvChoiceRail(
+                labels: <String>[_labels.related, t.comments.title],
+                selectedIndex: tabs.activeIndex,
+                onChanged: (int index) => tabs.setActiveIndex(index),
+                controller: _tabRailController,
+                // ArrowDown enters the list of the tab that is showing; the
+                // target is a real card so the rim is always visible.
+                downFocusNode: tabs.activeIndex == 1
+                    ? _commentsFocusNode
+                    : _relatedFocusNode,
+                trailingFocusNode: tabs.activeIndex == 1
+                    ? _commentsFocusNode
+                    : _relatedFocusNode,
+              ),
               const SizedBox(height: TvSpacing.xs),
-              SizedBox(
-                height: _descriptionHeight,
-                child: Text(
-                  model.description,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: TvPalette.onBackgroundMuted,
-                    height: 1.4,
-                  ),
+              Expanded(
+                // Not focusable: it only watches for ArrowLeft so the list can
+                // hand the remote back to the picture. A focusable wrapper here
+                // used to swallow the remote into an invisible node.
+                child: Focus(
+                  canRequestFocus: false,
+                  onKeyEvent: (_, KeyEvent event) {
+                    if (event is KeyDownEvent &&
+                        event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                      _playerFocusNode.requestFocus();
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  child: child,
                 ),
               ),
             ],
-            const SizedBox(height: TvSpacing.sm),
-            SizedBox(
-              height: commentsReserve,
-              child: TvCommentPanel(
-                aid: model.aid,
-                focusNode: _commentsFocusNode,
-                compact: true,
-              ),
-            ),
-          ],
+          ),
         );
       },
     );
@@ -657,6 +645,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
   Widget _buildPlayer(
     VideoDetailModel model, {
     required VoidCallback onToggleFullscreen,
+    required VoidCallback onExit,
   }) {
     final TvPlaybackController? playback = _playback;
     if (playback == null) {
@@ -668,8 +657,12 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     return TvVideoPlayer(
       controller: playback,
       posterUrl: model.coverUrl,
+      title: model.title,
+      autofocus: true,
       primaryFocusNode: _playerFocusNode,
       onToggleFullscreen: onToggleFullscreen,
+      onExit: onExit,
+      onNavigateRight: () => _tabRailController.focusSelected(),
     );
   }
 
@@ -789,87 +782,34 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     );
   }
 
-  /// Full-height vertical related column. Same data filter as the related
-  /// section; ArrowLeft explicitly hands focus back to the left column so the
-  /// remote never gets stranded at the right edge.
-  Widget _buildRelatedPanel(VideoDetailModel model, double width) {
-    final List<VideoCardModel> items = _bottomItems(
-      model,
-      limit: _bottomRowMax,
-    );
-    // Leave room for TvFocusable's rim on both sides.
-    final double cardWidth = math.max(0.0, width - _edgeInset * 2);
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onKeyEvent: (FocusNode node, KeyEvent event) {
-        if (event.logicalKey != LogicalKeyboardKey.arrowLeft) {
-          return KeyEventResult.ignored;
-        }
-        if (event is KeyUpEvent || event is KeyRepeatEvent) {
-          return KeyEventResult.handled;
-        }
-        final FocusNode target = _commentsFocusNode.context != null
-            ? _commentsFocusNode
-            : _playerFocusNode;
-        target.requestFocus();
-        return KeyEventResult.handled;
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          TvSectionHeader(title: _labels.related),
-          Expanded(
-            child: items.isEmpty
-                ? _buildState(Icons.video_library_outlined, _labels.noRelated)
-                : SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: _edgeInset),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        for (final VideoCardModel video in items)
-                          Padding(
-                            padding: const EdgeInsets.only(
-                              bottom: TvSpacing.sm,
-                            ),
-                            child: SizedBox(
-                              width: cardWidth,
-                              height:
-                                  cardWidth * 9 / 16 + _relatedColumnTextHeight,
-                              child: _buildRelatedCard(video),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
+  /// Shared card builder for the related tab and the episodes section.
+  Widget _buildRelatedCard(VideoCardModel video, {FocusNode? focusNode}) =>
+      TvFocusable(
+        // Quiet focus: no scale-up and no glow on the recommendation cards so
+        // the panel stays calm. A single 1px rim still shows where the remote
+        // is.
+        focusNode: focusNode,
+        focusScale: 1.0,
+        rimWidth: 1,
+        rimRadius: 12,
+        glowRadius: 0,
+        glowOpacity: 0,
+        onActivate: () => _openRelated(video),
+        child: TvVideoCard(
+          data: TvVideoCardData(
+            title: video.title,
+            subtitle: video.author.trim().isEmpty
+                ? t.video.unknownAuthor
+                : video.author,
+            coverUrl: video.coverUrl,
+            badge: video.badge.trim().isEmpty ? null : video.badge,
+            durationSeconds: video.durationSeconds,
+            viewCount: video.viewCount,
+            danmakuCount: video.danmakuCount,
           ),
-        ],
-      ),
-    );
-  }
-
-  /// Shared card builder for the related column and the related section.
-  Widget _buildRelatedCard(VideoCardModel video) => TvFocusable(
-    focusScale: 1.08,
-    rimWidth: 2,
-    glowRadius: 10,
-    glowOpacity: 0.45,
-    onActivate: () => _openRelated(video),
-    child: TvVideoCard(
-      data: TvVideoCardData(
-        title: video.title,
-        subtitle: video.author.trim().isEmpty
-            ? t.video.unknownAuthor
-            : video.author,
-        coverUrl: video.coverUrl,
-        badge: video.badge.trim().isEmpty ? null : video.badge,
-        durationSeconds: video.durationSeconds,
-        viewCount: video.viewCount,
-        danmakuCount: video.danmakuCount,
-      ),
-      onTap: () => _openRelated(video),
-    ),
-  );
+          onTap: () => _openRelated(video),
+        ),
+      );
 
   /// Strictly same-uploader videos from the related payload.
   ///
@@ -940,14 +880,9 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || _playback != next) return;
       await next.load();
-      // Offer Retry immediately on failure, without taking focus back from
-      // someone who has already moved to comments or recommendations.
-      if (mounted &&
-          _playback == next &&
-          next.status == TvPlaybackStatus.failed &&
-          _backFocusNode.hasFocus) {
-        _playerFocusNode.requestFocus();
-      }
+      // On failure the surface is already the focus target (the overview
+      // autofocuses the player), so the retry pill lights up on its own — no
+      // need to steal focus back from the right-hand panel.
     });
   }
 
@@ -985,66 +920,30 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
 
   Widget _buildState(IconData icon, String message, {Widget? action}) =>
       // Section placeholders can be short on TV; shrink instead of overflowing.
-      FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(icon, size: 56, color: TvPalette.onBackgroundMuted),
-            const SizedBox(height: TvSpacing.md),
-            Text(
-              message,
-              style: const TextStyle(
-                color: TvPalette.onBackground,
-                fontSize: 22,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            if (action != null) ...<Widget>[
+      Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(icon, size: 56, color: TvPalette.onBackgroundMuted),
               const SizedBox(height: TvSpacing.md),
-              action,
+              Text(
+                message,
+                style: const TextStyle(
+                  color: TvPalette.onBackground,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (action != null) ...<Widget>[
+                const SizedBox(height: TvSpacing.md),
+                action,
+              ],
             ],
-          ],
+          ),
         ),
       );
-}
-
-/// Small, non-focusable status pill (history hint in the header).
-class _Pill extends StatelessWidget {
-  const _Pill({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: TvSpacing.sm,
-        vertical: TvSpacing.xs,
-      ),
-      decoration: BoxDecoration(
-        color: TvPalette.surfaceRaised.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: TvPalette.outline),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(icon, size: 16, color: TvPalette.onBackgroundMuted),
-          const SizedBox(width: TvSpacing.xs),
-          Text(
-            label,
-            style: const TextStyle(
-              color: TvPalette.onBackgroundMuted,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 String _formatDuration(int totalSeconds) {

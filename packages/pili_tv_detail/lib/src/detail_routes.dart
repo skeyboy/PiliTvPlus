@@ -22,9 +22,25 @@ final List<AutoRoute> detailRoutes = <AutoRoute>[
     path: '/video/:bvid',
     page: TvDetailRoute.page,
     children: <AutoRoute>[
-      AutoRoute(path: '', page: TvDetailOverviewRoute.page, initial: true),
+      // The overview hosts the right-hand tab router; its two panes are real
+      // child routes so remote tab changes keep auto_route state/history.
+      AutoRoute(
+        path: '',
+        page: TvDetailOverviewRoute.page,
+        initial: true,
+        children: <AutoRoute>[
+          // Related comes first: recommendations are the primary action on a
+          // detail page, comments are secondary. The tab rail mirrors this
+          // order.
+          AutoRoute(
+            path: 'related',
+            page: TvDetailRelatedRoute.page,
+            initial: true,
+          ),
+          AutoRoute(path: 'comments', page: TvDetailCommentsRoute.page),
+        ],
+      ),
       AutoRoute(path: 'episodes', page: TvDetailEpisodesRoute.page),
-      AutoRoute(path: 'related', page: TvDetailRelatedRoute.page),
       AutoRoute(path: 'fullscreen', page: TvDetailFullscreenRoute.page),
     ],
   ),

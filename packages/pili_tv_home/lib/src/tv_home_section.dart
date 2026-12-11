@@ -9,9 +9,15 @@ import 'package:pili_tv_detail/pili_tv_detail.dart';
 import 'package:pili_tv_focus/pili_tv_focus.dart';
 import 'package:pili_tv_ui/pili_tv_ui.dart';
 
+import 'home_routes.gr.dart';
 import 'providers/home_feed_provider.dart';
 
-/// TV home section: tab rail and a focusable, paged video grid.
+/// TV home shell: a route-owned choice rail above the active feed page.
+///
+/// The four feeds are child routes of [TvHomeRoute], so switching tabs goes
+/// through `AutoTabsRouter` instead of a local index. Only the active page is
+/// built on first use (`lazyLoad`); once visited, each tab stays alive in the
+/// indexed stack and keeps its paged provider state.
 @RoutePage(name: 'TvHomeRoute')
 class TvHomeSection extends ConsumerStatefulWidget {
   const TvHomeSection({super.key});
@@ -21,14 +27,6 @@ class TvHomeSection extends ConsumerStatefulWidget {
 }
 
 class _TvHomeSectionState extends ConsumerState<TvHomeSection> {
-  /// Focus position (within the last three cells) that prefetches the next
-  /// page, so scrolling never reaches a hard bottom.
-  static const int _prefetchThreshold = 3;
-
-
-  /// Rows that keep the focused cover as the page backdrop.
-  static const int _backdropRows = 2;
-
   static const List<FeedTab> _tabs = <FeedTab>[
     FeedTab.recommend,
     FeedTab.popular,
@@ -36,48 +34,8 @@ class _TvHomeSectionState extends ConsumerState<TvHomeSection> {
     FeedTab.bangumi,
   ];
 
-  int _selectedIndex = 0;
-
+  /// Lets the active feed send ArrowUp back to the highlighted rail choice.
   final TvChoiceRailController _railController = TvChoiceRailController();
-
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        ref.read(homeFeedProvider(_tabs[_selectedIndex]).notifier).load();
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final FeedTab selectedTab = _tabs[_selectedIndex];
-    final HomeFeedState feed = ref.watch(homeFeedProvider(selectedTab));
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        TvSpacing.md,
-        TvSpacing.sm,
-        TvSpacing.md,
-        0,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          TvChoiceRail(
-            labels: _tabLabels(),
-            selectedIndex: _selectedIndex,
-            controller: _railController,
-            onChanged: _selectTab,
-          ),
-          const SizedBox(height: TvSpacing.xs),
-          Expanded(child: _buildFeed(feed, selectedTab)),
-        ],
-      ),
-    );
-  }
 
   List<String> _tabLabels() => <String>[
     t.home.sections.recommend,
@@ -86,18 +44,112 @@ class _TvHomeSectionState extends ConsumerState<TvHomeSection> {
     t.home.sections.bangumi,
   ];
 
-  void _selectTab(int index) {
-    if (index < 0 || index >= _tabs.length || index == _selectedIndex) return;
-    setState(() => _selectedIndex = index);
-    // Each tab keeps its own paged notifier, so switching back shows the
-    // cached pages instead of flashing a loading state.
-    final FeedTab nextTab = _tabs[index];
-    if (ref.read(homeFeedProvider(nextTab)).items.isEmpty) {
-      ref.read(homeFeedProvider(nextTab).notifier).load();
-    }
+  @override
+  Widget build(BuildContext context) {
+    return TvHomeRailScope(
+      controller: _railController,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          TvSpacing.md,
+          TvSpacing.sm,
+          TvSpacing.md,
+          0,
+        ),
+        child: AutoTabsRouter(
+          // The tab list is fixed and tiny; declaring it here keeps the rail
+          // and its destinations in the exact same order.
+          routes: const <PageRouteInfo>[
+            TvHomeRecommendRoute(),
+            TvHomePopularRoute(),
+            TvHomeRankingRoute(),
+            TvHomeBangumiRoute(),
+          ],
+          lazyLoad: true,
+          duration: Duration.zero,
+          builder: (BuildContext context, Widget child) {
+            final TabsRouter tabs = AutoTabsRouter.of(context, watch: true);
+            final int index = tabs.activeIndex.clamp(0, _tabs.length - 1);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                TvChoiceRail(
+                  labels: _tabLabels(),
+                  selectedIndex: index,
+                  controller: _railController,
+                  onChanged: tabs.setActiveIndex,
+                ),
+                const SizedBox(height: TvSpacing.xs),
+                Expanded(child: child),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Gives a tab page access to the shell rail without threading a controller
+/// through generated route constructors.
+class TvHomeRailScope extends InheritedWidget {
+  const TvHomeRailScope({
+    required this.controller,
+    required super.child,
+    super.key,
+  });
+
+  final TvChoiceRailController controller;
+
+  static TvHomeRailScope of(BuildContext context) {
+    final TvHomeRailScope? scope = context
+        .dependOnInheritedWidgetOfExactType<TvHomeRailScope>();
+    assert(scope != null, 'TvHomeRailScope is missing above this page');
+    return scope!;
   }
 
-  Widget _buildFeed(HomeFeedState feed, FeedTab tab) {
+  @override
+  bool updateShouldNotify(TvHomeRailScope oldWidget) => false;
+}
+
+/// One home feed page. Route wrappers only choose [tab]; all paging and focus
+/// behaviour lives here so the four tabs cannot drift apart.
+class TvHomeFeedPage extends ConsumerStatefulWidget {
+  const TvHomeFeedPage({required this.tab, super.key});
+
+  final FeedTab tab;
+
+  @override
+  ConsumerState<TvHomeFeedPage> createState() => _TvHomeFeedPageState();
+}
+
+class _TvHomeFeedPageState extends ConsumerState<TvHomeFeedPage> {
+  /// Focus position (measured from the tail) that prefetches the next page.
+  static const int _prefetchThreshold = 3;
+
+  static const int _backdropRows = 2;
+
+  @override
+  void initState() {
+    super.initState();
+    // Deferred: providers must not be mutated while the tree is building.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final HomeFeedState state = ref.read(homeFeedProvider(widget.tab));
+      // An errored feed waits for an explicit Retry instead of looping.
+      if (state.items.isEmpty && state.error == null) {
+        ref.read(homeFeedProvider(widget.tab).notifier).load();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final HomeFeedState feed = ref.watch(homeFeedProvider(widget.tab));
+
+    return _buildFeed(feed);
+  }
+
+  Widget _buildFeed(HomeFeedState feed) {
     if (feed.isLoading && feed.items.isEmpty) {
       return _status(Icons.hourglass_top, t.common.loading);
     }
@@ -106,7 +158,7 @@ class _TvHomeSectionState extends ConsumerState<TvHomeSection> {
         Icons.error_outline,
         t.common.error,
         subtitle: feed.error?.toString(),
-        action: _buildRetry(tab),
+        action: _buildRetry(),
       );
     }
     if (feed.items.isEmpty) {
@@ -120,14 +172,14 @@ class _TvHomeSectionState extends ConsumerState<TvHomeSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Expanded(child: _buildGrid(feed.items, tab)),
-        if (feed.error != null) _buildInlineError(feed.error, tab),
+        Expanded(child: _buildGrid(feed.items)),
+        if (feed.error != null) _buildInlineError(feed.error),
         _buildFooter(feed),
       ],
     );
   }
 
-  Widget _buildInlineError(Object? error, FeedTab tab) => Padding(
+  Widget _buildInlineError(Object? error) => Padding(
     padding: const EdgeInsets.symmetric(vertical: TvSpacing.xs),
     child: Row(
       children: <Widget>[
@@ -142,13 +194,13 @@ class _TvHomeSectionState extends ConsumerState<TvHomeSection> {
           ),
         ),
         const SizedBox(width: TvSpacing.sm),
-        _buildRetry(tab),
+        _buildRetry(),
       ],
     ),
   );
 
-  Widget _buildRetry(FeedTab tab) => TvFocusable(
-    onActivate: () => ref.read(homeFeedProvider(tab).notifier).retry(),
+  Widget _buildRetry() => TvFocusable(
+    onActivate: () => ref.read(homeFeedProvider(widget.tab).notifier).retry(),
     child: Container(
       padding: const EdgeInsets.symmetric(
         horizontal: TvSpacing.md,
@@ -252,26 +304,24 @@ class _TvHomeSectionState extends ConsumerState<TvHomeSection> {
     );
   }
 
-  Widget _buildGrid(List<VideoCardModel> videos, FeedTab tab) =>
-      ValueListenableBuilder<int>(
-        valueListenable: TvLayoutSettings.gridColumns,
-        builder: (BuildContext context, int columns, Widget? _) =>
-            TvGrid<VideoCardModel>(
-              items: videos,
-              crossAxisCount: columns,
-              spacing: TvLayoutSettings.spacingFor(columns),
-              childAspectRatio: TvLayoutSettings.aspectRatioFor(columns),
-              onItemFocused: (int index) => _onItemFocused(index, videos, tab),
-              onExitUp: _railController.focusSelected,
-              onItemActivate: (int index) => _activate(videos[index]),
-              itemBuilder:
-                  (BuildContext context, VideoCardModel video, int index) =>
-                      TvVideoCard(
-                        data: _cardData(video),
-                        onTap: () => _activate(video),
-                      ),
-            ),
-      );
+  Widget _buildGrid(List<VideoCardModel> videos) => ValueListenableBuilder<int>(
+    valueListenable: TvLayoutSettings.gridColumns,
+    builder: (BuildContext context, int columns, Widget? _) => TvGrid<VideoCardModel>(
+      items: videos,
+      crossAxisCount: columns,
+      spacing: TvLayoutSettings.spacingFor(columns),
+      childAspectRatio: TvLayoutSettings.aspectRatioFor(columns),
+      onItemFocused: (int index) => _onItemFocused(index, videos),
+      onExitUp: () => TvHomeRailScope.of(context).controller.focusSelected(),
+      onItemActivate: (int index) => _activate(videos[index]),
+      itemBuilder:
+          (BuildContext context, VideoCardModel video, int index) =>
+              TvVideoCard(
+                data: _cardData(video),
+                onTap: () => _activate(video),
+              ),
+    ),
+  );
 
   TvVideoCardData _cardData(VideoCardModel video) {
     final String author = video.author.trim();
@@ -287,9 +337,9 @@ class _TvHomeSectionState extends ConsumerState<TvHomeSection> {
     );
   }
 
-  void _onItemFocused(int index, List<VideoCardModel> videos, FeedTab tab) {
+  void _onItemFocused(int index, List<VideoCardModel> videos) {
     if (index >= videos.length - _prefetchThreshold) {
-      ref.read(homeFeedProvider(tab).notifier).loadMore();
+      ref.read(homeFeedProvider(widget.tab).notifier).loadMore();
     }
     // The cover only stays behind the page while the remote is on the first
     // two rows; deeper scrolling returns to the plain background. The shell
@@ -302,7 +352,8 @@ class _TvHomeSectionState extends ConsumerState<TvHomeSection> {
   }
 
   void _activate(VideoCardModel video) {
-    // Detail is a full-screen page owned by the root router.
+    // Detail is a full-screen root route: the shell stays alive underneath so
+    // popping it restores the exact home tab and its scroll/paging state.
     context.router.root.push(TvDetailRoute(bvid: video.id));
   }
 }

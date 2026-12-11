@@ -8,9 +8,11 @@ import 'package:pili_tv_core/pili_tv_core.dart';
 import 'package:pili_tv_data/pili_tv_data.dart';
 import 'package:pili_tv_detail/pili_tv_detail.dart';
 import 'package:pili_tv_focus/pili_tv_focus.dart';
+import 'package:pili_tv_home/pili_tv_home.dart';
 import 'package:pili_tv_shell/pili_tv_shell.dart';
 
 import 'src/section_pages.dart';
+import 'src/shell_destination.dart';
 
 /// Root router aggregates route tables exported by each feature module.
 ///
@@ -26,7 +28,8 @@ class AppRouter extends RootStackRouter {
       page: TvShellRoute.page,
       initial: true,
       children: <AutoRoute>[
-        AutoRoute(path: 'home', page: TvHomeFeedRoute.page, initial: true),
+        // Home owns a second nested router for its four feeds.
+        ...homeRoutes,
         AutoRoute(path: 'category/:rid', page: TvCategoryFeedRoute.page),
         AutoRoute(path: 'mine', page: TvMineRoute.page),
       ],
@@ -105,19 +108,21 @@ class _TvShellPageState extends ConsumerState<TvShellPage> {
   /// Last region list handed to [AutoTabsRouter]; also the source of the rail.
   List<CategorySection> _categorySections = const <CategorySection>[];
 
-  /// Guards against scheduling one clamp callback per rebuild while the
-  /// provider list is shrinking.
-  bool _clampScheduled = false;
+  /// Identity of the active shell destination, independent of list position.
+  ShellDestination _activeDestination = (kind: 'home', rid: null);
+
+  /// rid fingerprint of [_categorySections]. A change rebuilds the tab router
+  /// with a remapped `homeIndex`, so `replaceAll` never sees a stale index.
+  String _sectionKey = '';
 
   final GlobalKey<TvShellState> _shellKey = GlobalKey<TvShellState>();
-  final GlobalKey<AutoTabsRouterState> _tabsKey =
-      GlobalKey<AutoTabsRouterState>();
+  GlobalKey<AutoTabsRouterState> _tabsKey = GlobalKey<AutoTabsRouterState>();
 
   /// Destination order: home, the region feeds, then the account centre.
   /// Built from the very same list that builds the sidebar sections.
   List<PageRouteInfo> _destinations(List<CategorySection> sections) =>
       <PageRouteInfo>[
-        const TvHomeFeedRoute(),
+        const TvHomeRoute(),
         for (final CategorySection section in sections)
           TvCategoryFeedRoute(rid: section.rid),
         const TvMineRoute(),
@@ -159,61 +164,62 @@ class _TvShellPageState extends ConsumerState<TvShellPage> {
     );
   }
 
-  /// Provider data can shrink. auto_route's `replaceAll` indexes the previous
-  /// stack by the current active index, so clamp before the shorter route list
-  /// reaches [AutoTabsRouter]; keep rendering the previous list until then.
-  List<CategorySection> _visibleSections(List<CategorySection> providerSections) {
-    final TabsRouter? tabsRouter = _tabsKey.currentState?.controller;
-    final int count = providerSections.length + 2;
-    if (tabsRouter == null || tabsRouter.activeIndex < count || count <= 1) {
-      _clampScheduled = false;
-      _categorySections = providerSections;
-      return providerSections;
-    }
-    if (!_clampScheduled) {
-      _clampScheduled = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _clampScheduled = false;
-        final TabsRouter? router = _tabsKey.currentState?.controller;
-        final List<CategorySection> current = dedupeCategorySections(
-          ref.read(categorySectionsProvider).value ??
-              const <CategorySection>[],
+  /// Remembers which destination the user is on, then applies the new list.
+  ///
+  /// `AutoTabsRouter.replaceAll` receives the previous active index, so a
+  /// shorter or reordered region list can otherwise leave the sidebar and the
+  /// content pane disagreeing. Re-keying the router and passing a remapped
+  /// `homeIndex` avoids that class of bug entirely.
+  List<CategorySection> _resolveSections(List<CategorySection> providerSections) {
+    final String nextKey = sectionKeyOf(providerSections);
+    if (nextKey != _sectionKey) {
+      final TabsRouter? tabsRouter = _tabsKey.currentState?.controller;
+      if (tabsRouter != null && _categorySections.isNotEmpty) {
+        _activeDestination = destinationAt(
+          tabsRouter.activeIndex,
+          _categorySections,
         );
-        final int target = current.length + 1; // last tab index
-        if (router != null &&
-            router.activeIndex > target &&
-            target >= 0 &&
-            target < router.pageCount) {
-          router.setActiveIndex(target);
-        }
-        setState(() {});
-      });
+      }
+      _sectionKey = nextKey;
+      // Force a fresh nested router on the next frame; its initial tab is
+      // chosen from the identity-based index computed in build().
+      _tabsKey = GlobalKey<AutoTabsRouterState>();
     }
-    return _categorySections;
+    _categorySections = providerSections;
+    return providerSections;
   }
+
+  /// Called whenever the rail changes destination, before `setActiveIndex`.
+  void _noteActive(int index) =>
+      _activeDestination = destinationAt(index, _categorySections);
 
   @override
   Widget build(BuildContext context) {
     final Translations t = Translations.of(context);
-    final List<CategorySection> sections = _visibleSections(
+    final List<CategorySection> sections = _resolveSections(
       dedupeCategorySections(
         ref.watch(categorySectionsProvider).value ?? const <CategorySection>[],
       ),
     );
 
     // Official tab navigation: the router owns the active destination and
-    // keeps every offstage tab alive; no replaceAll/index state of our own.
+    // keeps every offstage tab alive. When the region list changes, a new key
+    // plus remapped `homeIndex` keeps identity and index in sync.
     return AutoTabsRouter(
       key: _tabsKey,
       routes: _destinations(sections),
-      homeIndex: 0,
+      homeIndex: indexFor(_activeDestination, sections).clamp(
+        0,
+        sections.length + 1,
+      ),
+      lazyLoad: true,
       duration: Duration.zero,
       builder: (BuildContext context, Widget child) => _TabsShellView(
         sections: _sections(t, sections),
         content: child,
         shellKey: _shellKey,
         onSearchActivated: _showSearchHint,
+        onActiveChanged: _noteActive,
       ),
     );
   }
@@ -226,12 +232,14 @@ class _TabsShellView extends StatelessWidget {
     required this.content,
     required this.shellKey,
     required this.onSearchActivated,
+    required this.onActiveChanged,
   });
 
   final List<TvShellSection> sections;
   final Widget content;
   final GlobalKey<TvShellState> shellKey;
   final VoidCallback onSearchActivated;
+  final ValueChanged<int> onActiveChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -242,6 +250,7 @@ class _TabsShellView extends StatelessWidget {
     void select(int index) {
       if (index < 0 || index >= count) return;
       shellKey.currentState?.clearBackdrop();
+      onActiveChanged(index);
       tabsRouter.setActiveIndex(index);
     }
 

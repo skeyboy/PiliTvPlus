@@ -17,14 +17,17 @@ import 'package:pili_tv_platform/pili_tv_platform.dart';
 /// This is the most expensive single layer in the app: [ImageFiltered] runs a
 /// saveLayer over the whole screen and the backdrop changes once per focused
 /// card, i.e. once per D-pad press. So it decodes small (the blur hides the
-/// detail), never fades in — a 200 ms cross-fade re-blurred the full screen a
-/// dozen times on every focus change — and takes its sigma from the device
-/// profile rather than a constant.
+/// detail) and takes its sigma from the device profile rather than a constant.
+///
+/// The widget itself never animates. [TvBackdropLayer] cross-fades two of
+/// these cached layers; the [RepaintBoundary] below keeps that fade on the
+/// compositor instead of re-running the blur every frame.
 class TvFocusBackdrop extends StatelessWidget {
   const TvFocusBackdrop({
     required this.coverUrl,
     this.opacity = 1.0,
     this.blurSigma,
+    this.includeDimming = true,
     super.key,
   });
 
@@ -35,6 +38,13 @@ class TvFocusBackdrop extends StatelessWidget {
 
   /// Blur strength in logical pixels; defaults to the device profile budget.
   final double? blurSigma;
+
+  /// Whether to paint the readability gradient.
+  ///
+  /// A cross-fading layer sets this to false and paints [TvBackdropDimming]
+  /// once outside the switcher; otherwise two overlapping gradients would
+  /// briefly darken the screen during the transition.
+  final bool includeDimming;
 
   /// Source decode width. An 18 px blur destroys the detail anyway.
   static const int _decodeWidth = 640;
@@ -70,26 +80,35 @@ class TvFocusBackdrop extends StatelessWidget {
                 ),
               ),
             ),
-            // Dimming gradient keeps the text layer readable while still
-            // letting the cover show through faintly.
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: <Color>[
-                    // Light enough that the cover is unmistakably the page
-                    // background, heavy enough that card text keeps contrast.
-                    Color(0x80_0B0D14),
-                    Color(0xCC_0B0D14),
-                  ],
-                  stops: <double>[0.0, 1.0],
-                ),
-              ),
-            ),
+            if (includeDimming) const TvBackdropDimming(),
           ],
         ),
       ),
     );
   }
+}
+
+/// Dimming gradient that keeps page text readable over the cover.
+///
+/// Kept separate from the blurred image so a cross-fade can paint it once,
+/// outside the switching layers.
+class TvBackdropDimming extends StatelessWidget {
+  const TvBackdropDimming({super.key});
+
+  @override
+  Widget build(BuildContext context) => const DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: <Color>[
+          // Light enough that the cover is unmistakably the page background,
+          // heavy enough that card text keeps contrast.
+          Color(0x80_0B0D14),
+          Color(0xCC_0B0D14),
+        ],
+        stops: <double>[0.0, 1.0],
+      ),
+    ),
+  );
 }

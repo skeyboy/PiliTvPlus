@@ -12,15 +12,6 @@ import 'package:pili_tv_home/pili_tv_home.dart';
 /// widget kept alive in an IndexedStack, so switching sections unmounts the
 /// previous one and only the active page is laid out.
 
-/// Home feed (top choice rail + video grid).
-@RoutePage()
-class TvHomeFeedPage extends StatelessWidget {
-  const TvHomeFeedPage({super.key});
-
-  @override
-  Widget build(BuildContext context) => const TvHomeSection();
-}
-
 /// One region feed. [rid] is part of the path so the route is addressable.
 @RoutePage()
 class TvCategoryFeedPage extends ConsumerWidget {

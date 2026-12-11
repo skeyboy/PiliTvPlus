@@ -28,6 +28,30 @@ class TvDetailOverviewPage extends StatelessWidget {
   }
 }
 
+/// Right-pane tab: comment stream for the current video.
+@RoutePage()
+class TvDetailCommentsPage extends StatelessWidget {
+  const TvDetailCommentsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final TvDetailHost host = TvDetailHostScope.of(context);
+    return host.buildDetailTab(context, DetailTab.comments);
+  }
+}
+
+/// Right-pane tab: related recommendations for the current video.
+@RoutePage()
+class TvDetailRelatedPage extends StatelessWidget {
+  const TvDetailRelatedPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final TvDetailHost host = TvDetailHostScope.of(context);
+    return host.buildDetailTab(context, DetailTab.related);
+  }
+}
+
 /// Full same-uploader / episode list.
 @RoutePage()
 class TvDetailEpisodesPage extends StatelessWidget {
@@ -42,24 +66,6 @@ class TvDetailEpisodesPage extends StatelessWidget {
         return true;
       },
       child: host.buildEpisodes(context),
-    );
-  }
-}
-
-/// Complete related-recommendation list.
-@RoutePage()
-class TvDetailRelatedPage extends StatelessWidget {
-  const TvDetailRelatedPage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final TvDetailHost host = TvDetailHostScope.of(context);
-    return TvBackScope(
-      onBack: () {
-        context.router.maybePop();
-        return true;
-      },
-      child: host.buildRelated(context),
     );
   }
 }
