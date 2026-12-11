@@ -1,0 +1,63 @@
+{
+  "appName": "Pili TV",
+  "nav": {
+    "home": "Home",
+    "categories": "Categories",
+    "dynamic": "Following",
+    "profile": "Profile",
+    "settings": "Settings"
+  },
+  "categories": {
+    "bangumi": "Anime series",
+    "guochuang": "Chinese anime",
+    "animation": "Animation",
+    "movie": "Movies",
+    "tv": "TV shows",
+    "documentary": "Documentary",
+    "game": "Gaming",
+    "knowledge": "Knowledge",
+    "music": "Music",
+    "life": "Lifestyle"
+  },
+  "common": {
+    "search": "Search",
+    "loading": "Loading...",
+    "error": "Something went wrong",
+    "retry": "Retry",
+    "more": "See all",
+    "end": "You're all caught up"
+  },
+  "home": {
+    "title": "Recommended for you",
+    "sections": {
+      "recommend": "For You",
+      "popular": "Popular",
+      "ranking": "Ranking",
+      "bangumi": "Anime"
+    },
+    "hero": {
+      "title": "Discover what's on",
+      "subtitle": "Curated videos for your TV",
+      "play": "Start watching"
+    }
+  },
+  "mine": {
+    "title": "Profile",
+    "guest": "Not signed in",
+    "login": "Sign in",
+    "loginHint": "Sign in to sync favourites, history and following",
+    "dynamic": "Following",
+    "dynamicHint": "Latest uploads from creators you follow",
+    "settings": "Settings",
+    "settingsHint": "Playback, picture and network preferences"
+  },
+  "video": {
+    "views": "$count views",
+    "danmaku": "$count danmaku",
+    "unknownAuthor": "Unknown uploader"
+  },
+  "placeholder": {
+    "title": "Coming soon",
+    "description": "This module is reserved for a future feature."
+  }
+}

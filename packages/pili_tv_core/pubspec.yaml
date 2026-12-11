@@ -1,0 +1,19 @@
+name: pili_tv_core
+resolution: workspace
+description: Shared constants, theme, dependency injection and i18n for PiliTvPlus.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.11.0
+  flutter: ">=3.41.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  get_it: ^9.3.0
+  injectable: ^3.0.0
+  slang: ^4.19.3
+  slang_flutter: ^4.19.0

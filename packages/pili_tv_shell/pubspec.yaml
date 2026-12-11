@@ -1,0 +1,19 @@
+name: pili_tv_shell
+resolution: workspace
+description: Generic TV application shell (sidebar + content pane) for PiliTvPlus.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.11.0
+  flutter: ">=3.41.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  pili_tv_core:
+    path: ../pili_tv_core
+  pili_tv_focus:
+    path: ../pili_tv_focus
+  pili_tv_ui:
+    path: ../pili_tv_ui

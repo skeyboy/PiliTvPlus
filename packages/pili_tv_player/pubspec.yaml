@@ -1,0 +1,24 @@
+name: pili_tv_player
+resolution: workspace
+description: TV video player module (progressive MP4 playback, TV-friendly controls and fullscreen) for PiliTvPlus.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.11.0
+  flutter: ">=3.41.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^3.5.0
+  video_player: ^2.10.0
+
+  pili_tv_core:
+    path: ../pili_tv_core
+  pili_tv_data:
+    path: ../pili_tv_data
+  pili_tv_focus:
+    path: ../pili_tv_focus
+  pili_tv_ui:
+    path: ../pili_tv_ui

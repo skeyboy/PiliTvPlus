@@ -1,0 +1,24 @@
+name: pili_tv_account
+resolution: workspace
+description: TV account centre (QR-code login, profile and settings) for PiliTvPlus.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.11.0
+  flutter: ">=3.41.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^3.5.0
+  qr_flutter: ^4.1.0
+
+  pili_tv_core:
+    path: ../pili_tv_core
+  pili_tv_data:
+    path: ../pili_tv_data
+  pili_tv_focus:
+    path: ../pili_tv_focus
+  pili_tv_ui:
+    path: ../pili_tv_ui

@@ -1,0 +1,15 @@
+analyzer:
+  exclude:
+    - "**/build/**"
+  errors:
+    invalid_annotation_target: ignore
+    unused_import: warning
+    prefer_const_constructors: ignore
+    sort_child_properties_last: ignore
+
+linter:
+  rules:
+    - always_declare_return_types
+    - avoid_print
+    - prefer_final_locals
+    - unnecessary_this

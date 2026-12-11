@@ -1,0 +1,63 @@
+{
+  "appName": "哔哩 TV",
+  "nav": {
+    "home": "首页",
+    "categories": "分区",
+    "dynamic": "动态",
+    "profile": "我的",
+    "settings": "设置"
+  },
+  "categories": {
+    "bangumi": "番剧",
+    "guochuang": "国创",
+    "animation": "动画",
+    "movie": "电影",
+    "tv": "电视剧",
+    "documentary": "纪录片",
+    "game": "游戏",
+    "knowledge": "知识",
+    "music": "音乐",
+    "life": "生活"
+  },
+  "common": {
+    "search": "搜索",
+    "loading": "加载中...",
+    "error": "加载失败",
+    "retry": "重试",
+    "more": "查看更多",
+    "end": "已经到底了"
+  },
+  "home": {
+    "title": "为你推荐",
+    "sections": {
+      "recommend": "推荐",
+      "popular": "热门",
+      "ranking": "排行",
+      "bangumi": "番剧"
+    },
+    "hero": {
+      "title": "发现精彩内容",
+      "subtitle": "为电视端精选的视频内容",
+      "play": "立即观看"
+    }
+  },
+  "mine": {
+    "title": "我的",
+    "guest": "未登录",
+    "login": "登录账号",
+    "loginHint": "登录后可同步收藏、历史与关注列表",
+    "dynamic": "动态",
+    "dynamicHint": "关注的 UP 主最新投稿",
+    "settings": "设置",
+    "settingsHint": "播放、画面与网络偏好"
+  },
+  "video": {
+    "views": "$count 次播放",
+    "danmaku": "$count 条弹幕",
+    "unknownAuthor": "未知UP主"
+  },
+  "placeholder": {
+    "title": "敬请期待",
+    "description": "该模块为后续功能预留。"
+  }
+}

@@ -1,0 +1,16 @@
+name: pili_tv_ui
+resolution: workspace
+description: Shared TV widgets and design tokens for PiliTvPlus.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.11.0
+  flutter: ">=3.41.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cached_network_image: ^4.1.1
+  pili_tv_core:
+    path: ../pili_tv_core

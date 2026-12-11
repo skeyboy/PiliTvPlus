@@ -1,0 +1,49 @@
+# OS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+
+# Dart / Flutter
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+**/build/
+.flutter-plugins
+.flutter-plugins-dependencies
+coverage/
+*.mocks.dart
+
+# Android
+apps/tv/android/.gradle/
+apps/tv/android/local.properties
+apps/tv/android/key.properties
+apps/tv/android/app/debug/
+apps/tv/android/app/profile/
+apps/tv/android/app/release/
+apps/tv/android/captures/
+*.jks
+*.keystore
+!debug.keystore
+
+# iOS / macOS tooling
+**/ios/Pods/
+**/ios/.symlinks/
+**/Flutter/ephemeral/
+**/Flutter/Generated.xcconfig
+**/Flutter/flutter_export_environment.sh
+
+# FVM-managed SDK checkouts (versions are pinned in .fvmrc)
+.fvm/flutter_sdk
+.fvm/versions
+
+# Logs
+*.log
