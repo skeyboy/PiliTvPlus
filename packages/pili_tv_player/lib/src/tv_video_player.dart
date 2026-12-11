@@ -130,7 +130,7 @@ class TvVideoPlayer extends StatelessWidget {
           const SizedBox(height: TvSpacing.md),
           TvFocusable(
             onActivate: controller.retry,
-            child: const _PlayerPill(icon: Icons.refresh_rounded),
+            child: _PlayerPill(label: _labels.retry, icon: Icons.refresh_rounded),
           ),
         ],
       ),
@@ -248,8 +248,9 @@ class _PlayerAction extends StatelessWidget {
 
 /// Non-focusable pill used for the failure retry affordance.
 class _PlayerPill extends StatelessWidget {
-  const _PlayerPill({required this.icon});
+  const _PlayerPill({required this.label, required this.icon});
 
+  final String label;
   final IconData icon;
 
   @override
@@ -264,7 +265,21 @@ class _PlayerPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: TvPalette.outline),
       ),
-      child: Icon(icon, size: 22, color: TvPalette.onBackground),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(icon, size: 20, color: TvPalette.onBackground),
+          const SizedBox(width: TvSpacing.xs),
+          Text(
+            label,
+            style: const TextStyle(
+              color: TvPalette.onBackground,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
