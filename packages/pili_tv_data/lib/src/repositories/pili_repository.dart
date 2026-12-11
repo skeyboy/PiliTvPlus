@@ -6,6 +6,7 @@ import '../models/feed_tab.dart';
 import '../models/play_url_data.dart';
 import '../models/popular_item.dart';
 import '../models/popular_response.dart';
+import '../models/related_response.dart';
 import '../models/video_card_model.dart';
 import '../models/video_detail_model.dart';
 import '../models/video_play_info.dart';
@@ -138,7 +139,7 @@ class PiliRepositoryImpl implements PiliRepository {
   @override
   Future<VideoDetailModel> loadDetail(String bvid) async {
     final relatedTab = MockFeed.tabForBvid(bvid) ?? FeedTab.recommend;
-    final related = _relatedFor(relatedTab, bvid);
+    final related = await _relatedFor(bvid, relatedTab);
 
     try {
       final response = await _api.detail(bvid: bvid);
@@ -264,9 +265,28 @@ class PiliRepositoryImpl implements PiliRepository {
     );
   }
 
-  List<VideoCardModel> _relatedFor(FeedTab tab, String bvid) => MockFeed.forTab(
-    tab,
-  ).where((card) => card.id != bvid).take(6).toList(growable: false);
+  /// Real related videos, falling back to offline samples only when the
+  /// endpoint refuses (offline, region locked, or a mock bvid).
+  Future<List<VideoCardModel>> _relatedFor(String bvid, FeedTab tab) async {
+    try {
+      final RelatedResponse response = await _api.related(bvid: bvid);
+      final List<PopularItem>? items = response.code == 0
+          ? response.data
+          : null;
+      if (items != null && items.isNotEmpty) {
+        final cards = items
+            .where((PopularItem item) => item.bvid.isNotEmpty && item.bvid != bvid)
+            .map(_toVideoCard)
+            .toList(growable: false);
+        if (cards.isNotEmpty) return cards;
+      }
+    } catch (_) {
+      // Fall through to the offline rail.
+    }
+    return MockFeed.forTab(
+      tab,
+    ).where((card) => card.id != bvid).take(6).toList(growable: false);
+  }
 
   String _fallbackCover(String bvid) =>
       'https://picsum.photos/seed/pili-tv-${Uri.encodeComponent(bvid)}/640/360';

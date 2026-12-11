@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pili_tv_core/pili_tv_core.dart';
 import 'package:pili_tv_data/pili_tv_data.dart';
@@ -169,11 +170,28 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
-        TvFocusable(
-          focusNode: _backFocusNode,
-          autofocus: true,
-          onActivate: () => context.router.pop(),
-          child: Container(
+        // Geometric focus sends Right past the control bar (its first buttons
+        // sit to the *left* of this button), so the header hands the remote
+        // straight to the player instead of jumping into the rail below.
+        Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (FocusNode node, KeyEvent event) {
+            if (event is KeyUpEvent) return KeyEventResult.ignored;
+            if (event.logicalKey != LogicalKeyboardKey.arrowRight) {
+              return KeyEventResult.ignored;
+            }
+            if (!_backFocusNode.hasFocus || _playerFocusNode.context == null) {
+              return KeyEventResult.ignored;
+            }
+            _playerFocusNode.requestFocus();
+            return KeyEventResult.handled;
+          },
+          child: TvFocusable(
+            focusNode: _backFocusNode,
+            autofocus: true,
+            onActivate: () => context.router.pop(),
+            child: Container(
             padding: const EdgeInsets.symmetric(
               horizontal: TvSpacing.md,
               vertical: TvSpacing.sm,
@@ -200,7 +218,8 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

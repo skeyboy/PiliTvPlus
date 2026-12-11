@@ -6,6 +6,7 @@ export 'src/models/feed_page.dart';
 export 'src/models/feed_tab.dart';
 export 'src/models/login_poll_data.dart';
 export 'src/models/login_qr_data.dart';
+export 'src/models/related_response.dart';
 export 'src/models/region_data.dart';
 export 'src/models/region_response.dart';
 export 'src/models/video_card_model.dart';

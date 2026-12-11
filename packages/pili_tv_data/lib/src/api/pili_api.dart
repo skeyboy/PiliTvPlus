@@ -6,6 +6,7 @@ import '../models/login_qr_response.dart';
 import '../models/nav_response.dart';
 import '../models/play_url_response.dart';
 import '../models/popular_response.dart';
+import '../models/related_response.dart';
 import '../models/region_response.dart';
 import '../models/video_detail_response.dart';
 
@@ -78,6 +79,16 @@ abstract class PiliApi {
     'Referer': 'https://www.bilibili.com/',
   })
   Future<VideoDetailResponse> detail({@Query('bvid') required String bvid});
+
+  /// Videos related to [bvid]; used by the detail page rail.
+  @GET('/x/web-interface/archive/related')
+  @Headers(<String, dynamic>{
+    'User-Agent':
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
+        '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Referer': 'https://www.bilibili.com/',
+  })
+  Future<RelatedResponse> related({@Query('bvid') required String bvid});
 
   /// Progressive MP4 stream for one part of a video.
   ///

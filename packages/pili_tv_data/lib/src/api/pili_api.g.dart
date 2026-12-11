@@ -191,6 +191,38 @@ class _PiliApi implements PiliApi {
   }
 
   @override
+  Future<RelatedResponse> related({required String bvid}) async {
+    final _extra = <String, dynamic>{};
+    final queryParameters = <String, dynamic>{r'bvid': bvid};
+    final _headers = <String, dynamic>{
+      r'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      r'Referer': 'https://www.bilibili.com/',
+    };
+    _headers.removeWhere((k, v) => v == null);
+    const Map<String, dynamic>? _data = null;
+    final _options = _setStreamType<RelatedResponse>(
+      Options(method: 'GET', headers: _headers, extra: _extra)
+          .compose(
+            _dio.options,
+            '/x/web-interface/archive/related',
+            queryParameters: queryParameters,
+            data: _data,
+          )
+          .copyWith(baseUrl: _combineBaseUrls(_dio.options.baseUrl, baseUrl)),
+    );
+    final _result = await _dio.fetch<Map<String, Object?>>(_options);
+    late RelatedResponse _value;
+    try {
+      _value = RelatedResponse.fromJson(_result.data!);
+    } on Object catch (e, s) {
+      errorLogger?.logError(e, s, _options, response: _result);
+      rethrow;
+    }
+    return _value;
+  }
+
+  @override
   Future<PlayUrlResponse> playUrl({
     required String bvid,
     required int cid,
