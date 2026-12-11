@@ -33,8 +33,12 @@ dependencies:
     path: ../../packages/pili_tv_home
   pili_tv_detail:
     path: ../../packages/pili_tv_detail
+  pili_tv_player:
+    path: ../../packages/pili_tv_player
   pili_tv_account:
     path: ../../packages/pili_tv_account
+  pili_tv_comment:
+    path: ../../packages/pili_tv_comment
 
 dev_dependencies:
   flutter_test:

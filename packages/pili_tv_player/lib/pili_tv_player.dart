@@ -1,5 +1,6 @@
 library;
 
 export 'src/playback_controller.dart';
+export 'src/player_bootstrap.dart';
 export 'src/player_labels.dart';
 export 'src/tv_video_player.dart';

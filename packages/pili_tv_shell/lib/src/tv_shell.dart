@@ -113,6 +113,9 @@ class TvShellState extends State<TvShell> {
 
   void _claimRail() {
     _claiming = true;
+    // A focus request schedules the frame the callback below rides on; without
+    // it (or an explicit `ensureVisualUpdate`) the retry would never run.
+    WidgetsBinding.instance.ensureVisualUpdate();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _claiming = false;
       if (!mounted) return;
@@ -173,26 +176,40 @@ class TvShellState extends State<TvShell> {
 
   /// Moves the remote onto the rail, optionally onto a specific destination.
   void focusSidebar([int? index]) {
+    if (!mounted) return;
     final int target = index ?? widget.selectedIndex;
+    final FocusNode? node =
+        (target >= 0 && target < _navNodes.length) ? _navNodes[target] : null;
+    // Claim now: the request itself schedules the frame the retry needs, and
+    // leaving this to the post-frame callback alone is what used to strand the
+    // remote on an idle content pane.
+    node?.requestFocus();
+    WidgetsBinding.instance.ensureVisualUpdate();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (target >= 0 && target < _navNodes.length) {
-        _navNodes[target].requestFocus();
+      final FocusNode? focus = FocusManager.instance.primaryFocus;
+      if (focus != null && focus.hasFocus && _isInScope(_sidebarScope, focus)) {
+        return;
       }
+      node?.requestFocus();
     });
   }
 
   /// Moves the remote into the content pane (first focusable in reading order).
+  ///
+  /// Tried synchronously first: the pane is normally already laid out by the
+  /// time the user presses Right. The deferred retry only covers the case where
+  /// a fresh route is still building — and it must ask for a frame explicitly.
+  /// `addPostFrameCallback` does not schedule one, so on an idle UI (no
+  /// animations, no scroll) the callback used to sit there forever, which is
+  /// exactly the state the remote is pressed in.
   void focusContentPane() {
+    if (!mounted) return;
+    if (_focusFirstInContent()) return;
+    WidgetsBinding.instance.ensureVisualUpdate();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      for (final FocusNode node in _contentScope.traversalDescendants) {
-        if (node.context == null || !node.canRequestFocus || node.skipTraversal) {
-          continue;
-        }
-        node.requestFocus();
-        return;
-      }
+      if (_focusFirstInContent()) return;
       // Nothing focusable yet: fall back to the geometry-based hop so the
       // remote still lands over the content.
       final int index = widget.selectedIndex;
@@ -205,6 +222,18 @@ class TvShellState extends State<TvShell> {
       }
       _navNodes[index].requestFocus();
     });
+  }
+
+  /// Focuses the first remote-reachable node of the content pane.
+  bool _focusFirstInContent() {
+    for (final FocusNode node in _contentScope.traversalDescendants) {
+      if (node.context == null || !node.canRequestFocus || node.skipTraversal) {
+        continue;
+      }
+      node.requestFocus();
+      return true;
+    }
+    return false;
   }
 
   /// Drops the page backdrop; the caller invokes this when the destination

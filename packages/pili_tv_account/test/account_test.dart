@@ -1,0 +1,104 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pili_tv_core/pili_tv_core.dart';
+import 'package:pili_tv_data/pili_tv_data.dart';
+import 'package:pili_tv_data/src/models/nav_data.dart';
+import 'package:pili_tv_account/src/providers/auth_providers.dart';
+
+class FakeAuthRepository implements AuthRepository {
+  final requests = <Completer<LoginQrData?>>[];
+  int polls = 0;
+  @override
+  AuthSession get session => const AuthSession();
+  @override
+  Future<AuthSession> restore() async => session;
+  @override
+  Future<AuthSession> signOut() async => session;
+  @override
+  Future<NavStat?> loadStat() async => null;
+  @override
+  Future<LoginQrData?> createLoginQr() {
+    final request = Completer<LoginQrData?>();
+    requests.add(request);
+    return request.future;
+  }
+
+  @override
+  Future<LoginPollOutcome> pollLogin(String key) async {
+    polls++;
+    return const LoginPollOutcome(LoginPollStatus.waiting);
+  }
+}
+
+void main() {
+  test(
+    'nav decodes nested profile and keeps persisted sessions compatible',
+    () {
+      final profile = NavData.fromJson({
+        'isLogin': true,
+        'money': 12.5,
+        'level_info': {'current_level': 6, 'current_exp': 30000},
+        'vip': {'status': 1},
+      });
+      expect(profile.level, 6);
+      expect(profile.experience, 30000);
+      expect(profile.vipStatus, 1);
+      expect(profile.money, 12.5);
+      expect(NavData.fromJson(profile.toJson()), profile);
+      expect(AuthSession.fromJson({'isLogin': true, 'level': 5}).experience, 0);
+      expect(NavStat.fromJson({'dynamic_count': 7}).dynamicCount, 7);
+    },
+  );
+
+  late FakeAuthRepository repository;
+  setUp(() {
+    repository = FakeAuthRepository();
+    getIt.registerSingleton<AuthRepository>(repository);
+  });
+  tearDown(() async => getIt.reset());
+
+  testWidgets('closing during QR creation never restarts polling', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    final sub = container.listen(loginQrProvider, (_, _) {});
+    final notifier = container.read(loginQrProvider.notifier);
+    final pending = notifier.start();
+    notifier.cancel();
+    repository.requests.single.complete(
+      const LoginQrData(url: 'https://example.com', qrcodeKey: 'old'),
+    );
+    await pending;
+    await tester.pump(const Duration(seconds: 3));
+    expect(container.read(loginQrProvider).status, LoginQrStatus.idle);
+    expect(repository.polls, 0);
+    sub.close();
+    container.dispose();
+  });
+
+  testWidgets('refresh ignores older QR response and disposal stops polling', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    final sub = container.listen(loginQrProvider, (_, _) {});
+    final notifier = container.read(loginQrProvider.notifier);
+    final first = notifier.start();
+    final second = notifier.refresh();
+    repository.requests[1].complete(
+      const LoginQrData(url: 'https://example.com/new', qrcodeKey: 'new'),
+    );
+    await second;
+    repository.requests[0].complete(
+      const LoginQrData(url: 'https://example.com/old', qrcodeKey: 'old'),
+    );
+    await first;
+    expect(container.read(loginQrProvider).qr!.qrcodeKey, 'new');
+    sub.close();
+    await tester.pump();
+    container.dispose();
+    await tester.pump(const Duration(seconds: 3));
+    expect(repository.polls, 0);
+  });
+}

@@ -59,5 +59,13 @@
   "placeholder": {
     "title": "Coming soon",
     "description": "This module is reserved for a future feature."
+  },
+  "comments": {
+    "title": "Comments",
+    "empty": "No comments yet",
+    "justNow": "Just now",
+    "minutesAgo": "$count m ago",
+    "hoursAgo": "$count h ago",
+    "daysAgo": "$count d ago"
   }
 }

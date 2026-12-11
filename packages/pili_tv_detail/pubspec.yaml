@@ -9,6 +9,7 @@ environment:
   flutter: ">=3.41.0"
 
 dependencies:
+  riverpod_annotation: ^4.0.8
   flutter:
     sdk: flutter
   flutter_riverpod: ^3.5.0
@@ -17,6 +18,8 @@ dependencies:
     path: ../pili_tv_core
   pili_tv_data:
     path: ../pili_tv_data
+  pili_tv_comment:
+    path: ../pili_tv_comment
   pili_tv_focus:
     path: ../pili_tv_focus
   pili_tv_player:
@@ -25,5 +28,6 @@ dependencies:
     path: ../pili_tv_ui
 
 dev_dependencies:
+  riverpod_generator: ^4.0.10
   build_runner: ^2.16.2
   auto_route_generator: ^10.7.0

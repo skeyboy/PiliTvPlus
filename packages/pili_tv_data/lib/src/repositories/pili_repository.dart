@@ -1,12 +1,16 @@
 import 'package:injectable/injectable.dart';
 
 import '../api/pili_api.dart';
+import '../models/category_section.dart';
+import '../models/comment_page.dart';
+import '../models/comment_item.dart';
 import '../models/feed_page.dart';
 import '../models/feed_tab.dart';
 import '../models/play_url_data.dart';
 import '../models/popular_item.dart';
 import '../models/popular_response.dart';
 import '../models/related_response.dart';
+import '../models/reply_response.dart';
 import '../models/video_card_model.dart';
 import '../models/video_detail_model.dart';
 import '../models/video_play_info.dart';
@@ -16,13 +20,21 @@ import '../mock/mock_feed.dart';
 abstract class PiliRepository {
   Future<FeedPage> loadFeed(FeedTab tab, {int page = 1, int pageSize = 20});
 
-  Future<FeedPage> loadCategoryFeed(
-    int rid, {
-    int page = 1,
-    int pageSize = 20,
-  });
+  Future<FeedPage> loadCategoryFeed(int rid, {int page = 1, int pageSize = 20});
 
   Future<VideoDetailModel> loadDetail(String bvid);
+
+  /// Sidebar sections: online-first with a built-in core-region fallback.
+  ///
+  /// Never throws — a failed/empty online response still yields the built-in
+  /// list so the UI can render a usable sidebar offline.
+  Future<List<CategorySection>> loadCategories();
+
+  /// Paginated comments for the video identified by numeric [aid].
+  ///
+  /// Network/parsing failures yield an empty, terminal [CommentPage] instead
+  /// of throwing, so the detail UI can degrade gracefully.
+  Future<CommentPage> loadComments({required int aid, int next = 0});
 
   /// Progressive MP4 stream for [cid] of [bvid].
   ///
@@ -136,6 +148,86 @@ class PiliRepositoryImpl implements PiliRepository {
     }
   }
 
+  /// Core regions always present, even when the online endpoint refuses.
+  static const List<CategorySection> _builtInCategories = <CategorySection>[
+    CategorySection(rid: 13, name: '番剧', sortOrder: 0),
+    CategorySection(rid: 168, name: '国创原创', sortOrder: 1),
+    CategorySection(rid: 1, name: '动画', sortOrder: 2),
+    CategorySection(rid: 23, name: '电影', sortOrder: 3),
+    CategorySection(rid: 11, name: '电视剧', sortOrder: 4),
+    CategorySection(rid: 177, name: '纪录片', sortOrder: 5),
+    CategorySection(rid: 4, name: '游戏', sortOrder: 6),
+    CategorySection(rid: 36, name: '知识', sortOrder: 7),
+  ];
+
+  /// Maximum number of sidebar sections (8 built-ins + 4 online extras).
+  static const int _maxCategories = 12;
+
+  @override
+  Future<List<CategorySection>> loadCategories() async {
+    final List<CategorySection> online = await _requestCategories();
+    return _mergeCategories(online);
+  }
+
+  /// Fetches online category hints; returns an empty list on any failure.
+  Future<List<CategorySection>> _requestCategories() async {
+    try {
+      final response = await _api.categories(page: 1, pageSize: 50);
+      if (response.code != 0) return const <CategorySection>[];
+      final List<PopularItem> items =
+          response.data?.list ?? const <PopularItem>[];
+      final Map<int, CategorySection> byRid = <int, CategorySection>{};
+      for (final PopularItem item in items) {
+        final String name = item.tname.trim();
+        if (item.tid <= 0 || name.isEmpty) continue;
+        byRid.putIfAbsent(
+          item.tid,
+          () => CategorySection(rid: item.tid, name: name),
+        );
+      }
+      return byRid.values.toList(growable: false);
+    } catch (_) {
+      // Never surface network/parsing errors to the UI.
+      return const <CategorySection>[];
+    }
+  }
+
+  /// Merges [online] with the built-in list: built-ins keep their positions,
+  /// online names override built-in names, extra online entries are appended.
+  List<CategorySection> _mergeCategories(List<CategorySection> online) {
+    final Map<int, CategorySection> onlineByRid = <int, CategorySection>{};
+    for (final CategorySection section in online) {
+      onlineByRid[section.rid] = section;
+    }
+
+    final List<CategorySection> merged = <CategorySection>[];
+    for (final CategorySection builtIn in _builtInCategories) {
+      final CategorySection? onlineMatch = onlineByRid.remove(builtIn.rid);
+      merged.add(
+        onlineMatch == null
+            ? builtIn
+            : CategorySection(
+                rid: builtIn.rid,
+                name: onlineMatch.name,
+                sortOrder: builtIn.sortOrder,
+              ),
+      );
+    }
+
+    final List<CategorySection> extras = onlineByRid.values.toList()
+      ..sort((CategorySection a, CategorySection b) => a.rid.compareTo(b.rid));
+    for (int i = 0; i < extras.length && merged.length < _maxCategories; i++) {
+      merged.add(
+        CategorySection(
+          rid: extras[i].rid,
+          name: extras[i].name,
+          sortOrder: _builtInCategories.length + i,
+        ),
+      );
+    }
+    return merged.take(_maxCategories).toList(growable: false);
+  }
+
   @override
   Future<VideoDetailModel> loadDetail(String bvid) async {
     final relatedTab = MockFeed.tabForBvid(bvid) ?? FeedTab.recommend;
@@ -147,6 +239,7 @@ class PiliRepositoryImpl implements PiliRepository {
       if (data != null) {
         final id = data.bvid.isEmpty ? bvid : data.bvid;
         return VideoDetailModel(
+          aid: data.aid,
           bvid: id,
           title: data.title.isEmpty ? '视频详情（$bvid）' : data.title,
           coverUrl: data.pic.isEmpty
@@ -167,6 +260,33 @@ class PiliRepositoryImpl implements PiliRepository {
     }
 
     return _mockDetail(bvid, related);
+  }
+
+  static const CommentPage _emptyCommentPage = CommentPage(
+    items: <CommentItem>[],
+    next: 0,
+    isEnd: true,
+    total: 0,
+  );
+
+  @override
+  Future<CommentPage> loadComments({required int aid, int next = 0}) async {
+    if (aid <= 0) return _emptyCommentPage;
+    final response = await _api.comments(oid: aid, next: next < 0 ? 0 : next);
+    final data = response.code == 0 ? response.data : null;
+    if (data == null) {
+      throw StateError('Comment request failed (${response.code})');
+    }
+    final ReplyCursor cursor = data.cursor;
+    final List<CommentItem> items = data.replies
+        .map(_toCommentItem)
+        .toList(growable: false);
+    return CommentPage(
+      items: items,
+      next: cursor.next,
+      isEnd: cursor.isEnd,
+      total: cursor.allCount,
+    );
   }
 
   @override
@@ -195,7 +315,11 @@ class PiliRepositoryImpl implements PiliRepository {
     int quality,
   ) async {
     try {
-      final response = await _api.playUrl(bvid: bvid, cid: cid, quality: quality);
+      final response = await _api.playUrl(
+        bvid: bvid,
+        cid: cid,
+        quality: quality,
+      );
       final data = response.code == 0 ? response.data : null;
       final List<PlayUrlSegment> segments =
           data?.durl ?? const <PlayUrlSegment>[];
@@ -222,7 +346,8 @@ class PiliRepositoryImpl implements PiliRepository {
     }
   }
 
-  FeedPage _mockPage(FeedTab tab, int page, int pageSize) {    final items = MockFeed.forTab(tab, page: page, pageSize: pageSize);
+  FeedPage _mockPage(FeedTab tab, int page, int pageSize) {
+    final items = MockFeed.forTab(tab, page: page, pageSize: pageSize);
     return FeedPage(
       items: items,
       page: page,
@@ -243,6 +368,7 @@ class PiliRepositoryImpl implements PiliRepository {
     final card = MockFeed.findCard(bvid);
     if (card != null) {
       return VideoDetailModel(
+        aid: 0,
         bvid: card.id,
         title: card.title,
         coverUrl: card.coverUrl,
@@ -256,6 +382,7 @@ class PiliRepositoryImpl implements PiliRepository {
       );
     }
     return VideoDetailModel(
+      aid: 0,
       bvid: bvid,
       title: '视频详情（$bvid）',
       coverUrl: _fallbackCover(bvid),
@@ -275,7 +402,9 @@ class PiliRepositoryImpl implements PiliRepository {
           : null;
       if (items != null && items.isNotEmpty) {
         final cards = items
-            .where((PopularItem item) => item.bvid.isNotEmpty && item.bvid != bvid)
+            .where(
+              (PopularItem item) => item.bvid.isNotEmpty && item.bvid != bvid,
+            )
             .map(_toVideoCard)
             .toList(growable: false);
         if (cards.isNotEmpty) return cards;
@@ -291,6 +420,16 @@ class PiliRepositoryImpl implements PiliRepository {
   String _fallbackCover(String bvid) =>
       'https://picsum.photos/seed/pili-tv-${Uri.encodeComponent(bvid)}/640/360';
 }
+
+CommentItem _toCommentItem(ReplyItem reply) => CommentItem(
+  id: reply.rpid,
+  author: reply.member.uname,
+  avatarUrl: _secureUrl(reply.member.avatar),
+  content: reply.content.message,
+  likeCount: reply.like,
+  replyCount: reply.rcount,
+  createdAt: reply.ctime,
+);
 
 VideoCardModel _toVideoCard(PopularItem item) => VideoCardModel(
   id: item.bvid,

@@ -12,7 +12,13 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_riverpod: ^3.5.0
-  video_player: ^2.10.0
+  # mpv-backed playback: hardware decode, per-device demuxer budgets and a
+  # texture output that is independent of the UI raster path.
+  media_kit: ^1.2.6
+  media_kit_video: ^2.0.1
+  # Android only: the app ships to Android TV. Desktop/web builds fall back to
+  # media_kit's own backends and are not a shipping target.
+  media_kit_libs_android_video: ^1.3.8
 
   pili_tv_core:
     path: ../pili_tv_core
@@ -20,6 +26,8 @@ dependencies:
     path: ../pili_tv_data
   pili_tv_focus:
     path: ../pili_tv_focus
+  pili_tv_platform:
+    path: ../pili_tv_platform
   pili_tv_ui:
     path: ../pili_tv_ui
 

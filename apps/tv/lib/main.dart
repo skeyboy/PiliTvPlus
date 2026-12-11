@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pili_tv_core/pili_tv_core.dart';
 import 'package:pili_tv_data/pili_tv_data.dart';
 import 'package:pili_tv_platform/pili_tv_platform.dart';
+import 'package:pili_tv_player/pili_tv_player.dart' show ensureTvPlayerInitialized;
 
 import 'app.dart';
 
@@ -12,6 +13,11 @@ Future<void> main() async {
 
   // slang: device locale with typed fallback to English.
   LocaleSettings.useDeviceLocale();
+
+  // libmpv has to be up before the first `Player` is constructed. It is a
+  // synchronous, idempotent no-op after the first call, so it costs nothing to
+  // do it here instead of racing the detail page.
+  ensureTvPlayerInitialized();
 
   // Two independent, sub-millisecond start-up steps, run together:
   //

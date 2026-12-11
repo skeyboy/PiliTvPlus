@@ -16,7 +16,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$VideoDetailModel {
 
- String get bvid; String get title; String get coverUrl; String get author;/// First part id — the handle the playurl endpoint needs to resolve a
+ int get aid; String get bvid; String get title; String get coverUrl; String get author;/// First part id — the handle the playurl endpoint needs to resolve a
 /// stream. `0` means the detail could not be resolved online.
  int get cid; String get description; int get durationSeconds; int get viewCount; int get danmakuCount; int get likeCount; List<VideoCardModel> get related;
 /// Create a copy of VideoDetailModel
@@ -32,20 +32,20 @@ $VideoDetailModelCopyWith<VideoDetailModel> get copyWith => _$VideoDetailModelCo
 @override
 bool operator ==(Object other) {
   final _this = this as VideoDetailModel;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is VideoDetailModel&&(identical(other.bvid, _this.bvid) || other.bvid == _this.bvid)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.coverUrl, _this.coverUrl) || other.coverUrl == _this.coverUrl)&&(identical(other.author, _this.author) || other.author == _this.author)&&(identical(other.cid, _this.cid) || other.cid == _this.cid)&&(identical(other.description, _this.description) || other.description == _this.description)&&(identical(other.durationSeconds, _this.durationSeconds) || other.durationSeconds == _this.durationSeconds)&&(identical(other.viewCount, _this.viewCount) || other.viewCount == _this.viewCount)&&(identical(other.danmakuCount, _this.danmakuCount) || other.danmakuCount == _this.danmakuCount)&&(identical(other.likeCount, _this.likeCount) || other.likeCount == _this.likeCount)&&const DeepCollectionEquality().equals(other.related, _this.related));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is VideoDetailModel&&(identical(other.aid, _this.aid) || other.aid == _this.aid)&&(identical(other.bvid, _this.bvid) || other.bvid == _this.bvid)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.coverUrl, _this.coverUrl) || other.coverUrl == _this.coverUrl)&&(identical(other.author, _this.author) || other.author == _this.author)&&(identical(other.cid, _this.cid) || other.cid == _this.cid)&&(identical(other.description, _this.description) || other.description == _this.description)&&(identical(other.durationSeconds, _this.durationSeconds) || other.durationSeconds == _this.durationSeconds)&&(identical(other.viewCount, _this.viewCount) || other.viewCount == _this.viewCount)&&(identical(other.danmakuCount, _this.danmakuCount) || other.danmakuCount == _this.danmakuCount)&&(identical(other.likeCount, _this.likeCount) || other.likeCount == _this.likeCount)&&const DeepCollectionEquality().equals(other.related, _this.related));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as VideoDetailModel;
-  return Object.hash(runtimeType,_this.bvid,_this.title,_this.coverUrl,_this.author,_this.cid,_this.description,_this.durationSeconds,_this.viewCount,_this.danmakuCount,_this.likeCount,const DeepCollectionEquality().hash(_this.related));
+  return Object.hash(runtimeType,_this.aid,_this.bvid,_this.title,_this.coverUrl,_this.author,_this.cid,_this.description,_this.durationSeconds,_this.viewCount,_this.danmakuCount,_this.likeCount,const DeepCollectionEquality().hash(_this.related));
 }
 
 @override
 String toString() {
   final _this = this as VideoDetailModel;
-  return 'VideoDetailModel(bvid: ${_this.bvid}, title: ${_this.title}, coverUrl: ${_this.coverUrl}, author: ${_this.author}, cid: ${_this.cid}, description: ${_this.description}, durationSeconds: ${_this.durationSeconds}, viewCount: ${_this.viewCount}, danmakuCount: ${_this.danmakuCount}, likeCount: ${_this.likeCount}, related: ${_this.related})';
+  return 'VideoDetailModel(aid: ${_this.aid}, bvid: ${_this.bvid}, title: ${_this.title}, coverUrl: ${_this.coverUrl}, author: ${_this.author}, cid: ${_this.cid}, description: ${_this.description}, durationSeconds: ${_this.durationSeconds}, viewCount: ${_this.viewCount}, danmakuCount: ${_this.danmakuCount}, likeCount: ${_this.likeCount}, related: ${_this.related})';
 }
 
 
@@ -56,7 +56,7 @@ abstract mixin class $VideoDetailModelCopyWith<$Res>  {
   factory $VideoDetailModelCopyWith(VideoDetailModel value, $Res Function(VideoDetailModel) _then) = _$VideoDetailModelCopyWithImpl;
 @useResult
 $Res call({
- String bvid, String title, String coverUrl, String author, int cid, String description, int durationSeconds, int viewCount, int danmakuCount, int likeCount, List<VideoCardModel> related
+ int aid, String bvid, String title, String coverUrl, String author, int cid, String description, int durationSeconds, int viewCount, int danmakuCount, int likeCount, List<VideoCardModel> related
 });
 
 
@@ -73,9 +73,10 @@ class _$VideoDetailModelCopyWithImpl<$Res>
 
 /// Create a copy of VideoDetailModel
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? bvid = null,Object? title = null,Object? coverUrl = null,Object? author = null,Object? cid = null,Object? description = null,Object? durationSeconds = null,Object? viewCount = null,Object? danmakuCount = null,Object? likeCount = null,Object? related = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? aid = null,Object? bvid = null,Object? title = null,Object? coverUrl = null,Object? author = null,Object? cid = null,Object? description = null,Object? durationSeconds = null,Object? viewCount = null,Object? danmakuCount = null,Object? likeCount = null,Object? related = null,}) {
   return _then(VideoDetailModel(
-bvid: null == bvid ? _self.bvid : bvid // ignore: cast_nullable_to_non_nullable
+aid: null == aid ? _self.aid : aid // ignore: cast_nullable_to_non_nullable
+as int,bvid: null == bvid ? _self.bvid : bvid // ignore: cast_nullable_to_non_nullable
 as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
 as String,coverUrl: null == coverUrl ? _self.coverUrl : coverUrl // ignore: cast_nullable_to_non_nullable
 as String,author: null == author ? _self.author : author // ignore: cast_nullable_to_non_nullable
@@ -171,10 +172,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String bvid,  String title,  String coverUrl,  String author,  int cid,  String description,  int durationSeconds,  int viewCount,  int danmakuCount,  int likeCount,  List<VideoCardModel> related)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int aid,  String bvid,  String title,  String coverUrl,  String author,  int cid,  String description,  int durationSeconds,  int viewCount,  int danmakuCount,  int likeCount,  List<VideoCardModel> related)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _VideoDetailModel() when $default != null:
-return $default(_that.bvid,_that.title,_that.coverUrl,_that.author,_that.cid,_that.description,_that.durationSeconds,_that.viewCount,_that.danmakuCount,_that.likeCount,_that.related);case _:
+return $default(_that.aid,_that.bvid,_that.title,_that.coverUrl,_that.author,_that.cid,_that.description,_that.durationSeconds,_that.viewCount,_that.danmakuCount,_that.likeCount,_that.related);case _:
   return orElse();
 
 }
@@ -192,10 +193,10 @@ return $default(_that.bvid,_that.title,_that.coverUrl,_that.author,_that.cid,_th
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String bvid,  String title,  String coverUrl,  String author,  int cid,  String description,  int durationSeconds,  int viewCount,  int danmakuCount,  int likeCount,  List<VideoCardModel> related)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int aid,  String bvid,  String title,  String coverUrl,  String author,  int cid,  String description,  int durationSeconds,  int viewCount,  int danmakuCount,  int likeCount,  List<VideoCardModel> related)  $default,) {final _that = this;
 switch (_that) {
 case _VideoDetailModel():
-return $default(_that.bvid,_that.title,_that.coverUrl,_that.author,_that.cid,_that.description,_that.durationSeconds,_that.viewCount,_that.danmakuCount,_that.likeCount,_that.related);case _:
+return $default(_that.aid,_that.bvid,_that.title,_that.coverUrl,_that.author,_that.cid,_that.description,_that.durationSeconds,_that.viewCount,_that.danmakuCount,_that.likeCount,_that.related);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -212,10 +213,10 @@ return $default(_that.bvid,_that.title,_that.coverUrl,_that.author,_that.cid,_th
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String bvid,  String title,  String coverUrl,  String author,  int cid,  String description,  int durationSeconds,  int viewCount,  int danmakuCount,  int likeCount,  List<VideoCardModel> related)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int aid,  String bvid,  String title,  String coverUrl,  String author,  int cid,  String description,  int durationSeconds,  int viewCount,  int danmakuCount,  int likeCount,  List<VideoCardModel> related)?  $default,) {final _that = this;
 switch (_that) {
 case _VideoDetailModel() when $default != null:
-return $default(_that.bvid,_that.title,_that.coverUrl,_that.author,_that.cid,_that.description,_that.durationSeconds,_that.viewCount,_that.danmakuCount,_that.likeCount,_that.related);case _:
+return $default(_that.aid,_that.bvid,_that.title,_that.coverUrl,_that.author,_that.cid,_that.description,_that.durationSeconds,_that.viewCount,_that.danmakuCount,_that.likeCount,_that.related);case _:
   return null;
 
 }
@@ -227,9 +228,10 @@ return $default(_that.bvid,_that.title,_that.coverUrl,_that.author,_that.cid,_th
 @JsonSerializable()
 
 class _VideoDetailModel implements VideoDetailModel {
-  const _VideoDetailModel({required this.bvid, required this.title, required this.coverUrl, required this.author, this.cid = 0, this.description = '', this.durationSeconds = 0, this.viewCount = 0, this.danmakuCount = 0, this.likeCount = 0,  List<VideoCardModel> related = const <VideoCardModel>[]}): _related = related;
+  const _VideoDetailModel({this.aid = 0, required this.bvid, required this.title, required this.coverUrl, required this.author, this.cid = 0, this.description = '', this.durationSeconds = 0, this.viewCount = 0, this.danmakuCount = 0, this.likeCount = 0,  List<VideoCardModel> related = const <VideoCardModel>[]}): _related = related;
   factory _VideoDetailModel.fromJson(Map<String, dynamic> json) => _$VideoDetailModelFromJson(json);
 
+@override@JsonKey() final  int aid;
 @override final  String bvid;
 @override final  String title;
 @override final  String coverUrl;
@@ -263,18 +265,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _VideoDetailModel&&(identical(other.bvid, bvid) || other.bvid == bvid)&&(identical(other.title, title) || other.title == title)&&(identical(other.coverUrl, coverUrl) || other.coverUrl == coverUrl)&&(identical(other.author, author) || other.author == author)&&(identical(other.cid, cid) || other.cid == cid)&&(identical(other.description, description) || other.description == description)&&(identical(other.durationSeconds, durationSeconds) || other.durationSeconds == durationSeconds)&&(identical(other.viewCount, viewCount) || other.viewCount == viewCount)&&(identical(other.danmakuCount, danmakuCount) || other.danmakuCount == danmakuCount)&&(identical(other.likeCount, likeCount) || other.likeCount == likeCount)&&const DeepCollectionEquality().equals(other.related, _related));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _VideoDetailModel&&(identical(other.aid, aid) || other.aid == aid)&&(identical(other.bvid, bvid) || other.bvid == bvid)&&(identical(other.title, title) || other.title == title)&&(identical(other.coverUrl, coverUrl) || other.coverUrl == coverUrl)&&(identical(other.author, author) || other.author == author)&&(identical(other.cid, cid) || other.cid == cid)&&(identical(other.description, description) || other.description == description)&&(identical(other.durationSeconds, durationSeconds) || other.durationSeconds == durationSeconds)&&(identical(other.viewCount, viewCount) || other.viewCount == viewCount)&&(identical(other.danmakuCount, danmakuCount) || other.danmakuCount == danmakuCount)&&(identical(other.likeCount, likeCount) || other.likeCount == likeCount)&&const DeepCollectionEquality().equals(other.related, _related));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,bvid,title,coverUrl,author,cid,description,durationSeconds,viewCount,danmakuCount,likeCount,const DeepCollectionEquality().hash(_related));
+    return Object.hash(runtimeType,aid,bvid,title,coverUrl,author,cid,description,durationSeconds,viewCount,danmakuCount,likeCount,const DeepCollectionEquality().hash(_related));
 }
 
 @override
 String toString() {
-    return 'VideoDetailModel(bvid: $bvid, title: $title, coverUrl: $coverUrl, author: $author, cid: $cid, description: $description, durationSeconds: $durationSeconds, viewCount: $viewCount, danmakuCount: $danmakuCount, likeCount: $likeCount, related: $related)';
+    return 'VideoDetailModel(aid: $aid, bvid: $bvid, title: $title, coverUrl: $coverUrl, author: $author, cid: $cid, description: $description, durationSeconds: $durationSeconds, viewCount: $viewCount, danmakuCount: $danmakuCount, likeCount: $likeCount, related: $related)';
 }
 
 
@@ -285,7 +287,7 @@ abstract mixin class _$VideoDetailModelCopyWith<$Res> implements $VideoDetailMod
   factory _$VideoDetailModelCopyWith(_VideoDetailModel value, $Res Function(_VideoDetailModel) _then) = __$VideoDetailModelCopyWithImpl;
 @override @useResult
 $Res call({
- String bvid, String title, String coverUrl, String author, int cid, String description, int durationSeconds, int viewCount, int danmakuCount, int likeCount, List<VideoCardModel> related
+ int aid, String bvid, String title, String coverUrl, String author, int cid, String description, int durationSeconds, int viewCount, int danmakuCount, int likeCount, List<VideoCardModel> related
 });
 
 
@@ -302,9 +304,10 @@ class __$VideoDetailModelCopyWithImpl<$Res>
 
 /// Create a copy of VideoDetailModel
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? bvid = null,Object? title = null,Object? coverUrl = null,Object? author = null,Object? cid = null,Object? description = null,Object? durationSeconds = null,Object? viewCount = null,Object? danmakuCount = null,Object? likeCount = null,Object? related = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? aid = null,Object? bvid = null,Object? title = null,Object? coverUrl = null,Object? author = null,Object? cid = null,Object? description = null,Object? durationSeconds = null,Object? viewCount = null,Object? danmakuCount = null,Object? likeCount = null,Object? related = null,}) {
   return _then(_VideoDetailModel(
-bvid: null == bvid ? _self.bvid : bvid // ignore: cast_nullable_to_non_nullable
+aid: null == aid ? _self.aid : aid // ignore: cast_nullable_to_non_nullable
+as int,bvid: null == bvid ? _self.bvid : bvid // ignore: cast_nullable_to_non_nullable
 as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
 as String,coverUrl: null == coverUrl ? _self.coverUrl : coverUrl // ignore: cast_nullable_to_non_nullable
 as String,author: null == author ? _self.author : author // ignore: cast_nullable_to_non_nullable

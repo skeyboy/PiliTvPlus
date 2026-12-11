@@ -12,6 +12,9 @@ _AuthSession _$AuthSessionFromJson(Map<String, dynamic> json) => _AuthSession(
   uname: json['uname'] as String? ?? '',
   face: json['face'] as String? ?? '',
   level: (json['level'] as num?)?.toInt() ?? 0,
+  experience: (json['experience'] as num?)?.toInt() ?? 0,
+  money: (json['money'] as num?)?.toDouble() ?? 0,
+  vipStatus: (json['vipStatus'] as num?)?.toInt() ?? 0,
   cookies:
       (json['cookies'] as Map<String, dynamic>?)?.map(
         (k, e) => MapEntry(k, e as String),
@@ -26,5 +29,8 @@ Map<String, dynamic> _$AuthSessionToJson(_AuthSession instance) =>
       'uname': instance.uname,
       'face': instance.face,
       'level': instance.level,
+      'experience': instance.experience,
+      'money': instance.money,
+      'vipStatus': instance.vipStatus,
       'cookies': instance.cookies,
     };

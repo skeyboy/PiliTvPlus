@@ -55,6 +55,38 @@ class _PiliApi implements PiliApi {
   }
 
   @override
+  Future<PopularResponse> categories({int page = 1, int pageSize = 50}) async {
+    final _extra = <String, dynamic>{};
+    final queryParameters = <String, dynamic>{r'pn': page, r'ps': pageSize};
+    final _headers = <String, dynamic>{
+      r'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      r'Referer': 'https://www.bilibili.com/',
+    };
+    _headers.removeWhere((k, v) => v == null);
+    const Map<String, dynamic>? _data = null;
+    final _options = _setStreamType<PopularResponse>(
+      Options(method: 'GET', headers: _headers, extra: _extra)
+          .compose(
+            _dio.options,
+            '/x/web-interface/popular',
+            queryParameters: queryParameters,
+            data: _data,
+          )
+          .copyWith(baseUrl: _combineBaseUrls(_dio.options.baseUrl, baseUrl)),
+    );
+    final _result = await _dio.fetch<Map<String, Object?>>(_options);
+    late PopularResponse _value;
+    try {
+      _value = PopularResponse.fromJson(_result.data!);
+    } on Object catch (e, s) {
+      errorLogger?.logError(e, s, _options, response: _result);
+      rethrow;
+    }
+    return _value;
+  }
+
+  @override
   Future<PopularResponse> recommend({int page = 1, int pageSize = 20}) async {
     final _extra = <String, dynamic>{};
     final queryParameters = <String, dynamic>{r'pn': page, r'ps': pageSize};
@@ -223,6 +255,50 @@ class _PiliApi implements PiliApi {
   }
 
   @override
+  Future<ReplyResponse> comments({
+    required int oid,
+    int next = 0,
+    int pageSize = 20,
+    int type = 1,
+    int mode = 3,
+  }) async {
+    final _extra = <String, dynamic>{};
+    final queryParameters = <String, dynamic>{
+      r'oid': oid,
+      r'next': next,
+      r'ps': pageSize,
+      r'type': type,
+      r'mode': mode,
+    };
+    final _headers = <String, dynamic>{
+      r'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      r'Referer': 'https://www.bilibili.com/',
+    };
+    _headers.removeWhere((k, v) => v == null);
+    const Map<String, dynamic>? _data = null;
+    final _options = _setStreamType<ReplyResponse>(
+      Options(method: 'GET', headers: _headers, extra: _extra)
+          .compose(
+            _dio.options,
+            '/x/v2/reply/main',
+            queryParameters: queryParameters,
+            data: _data,
+          )
+          .copyWith(baseUrl: _combineBaseUrls(_dio.options.baseUrl, baseUrl)),
+    );
+    final _result = await _dio.fetch<Map<String, Object?>>(_options);
+    late ReplyResponse _value;
+    try {
+      _value = ReplyResponse.fromJson(_result.data!);
+    } on Object catch (e, s) {
+      errorLogger?.logError(e, s, _options, response: _result);
+      rethrow;
+    }
+    return _value;
+  }
+
+  @override
   Future<PlayUrlResponse> playUrl({
     required String bvid,
     required int cid,
@@ -357,6 +433,38 @@ class _PiliApi implements PiliApi {
     late NavResponse _value;
     try {
       _value = NavResponse.fromJson(_result.data!);
+    } on Object catch (e, s) {
+      errorLogger?.logError(e, s, _options, response: _result);
+      rethrow;
+    }
+    return _value;
+  }
+
+  @override
+  Future<NavStatResponse> navStat() async {
+    final _extra = <String, dynamic>{};
+    final queryParameters = <String, dynamic>{};
+    final _headers = <String, dynamic>{
+      r'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      r'Referer': 'https://www.bilibili.com/',
+    };
+    _headers.removeWhere((k, v) => v == null);
+    const Map<String, dynamic>? _data = null;
+    final _options = _setStreamType<NavStatResponse>(
+      Options(method: 'GET', headers: _headers, extra: _extra)
+          .compose(
+            _dio.options,
+            '/x/web-interface/nav/stat',
+            queryParameters: queryParameters,
+            data: _data,
+          )
+          .copyWith(baseUrl: _combineBaseUrls(_dio.options.baseUrl, baseUrl)),
+    );
+    final _result = await _dio.fetch<Map<String, Object?>>(_options);
+    late NavStatResponse _value;
+    try {
+      _value = NavStatResponse.fromJson(_result.data!);
     } on Object catch (e, s) {
       errorLogger?.logError(e, s, _options, response: _result);
       rethrow;

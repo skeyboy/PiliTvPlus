@@ -52,6 +52,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
 	late final Translations$mine$en mine = Translations$mine$en.internal(_root);
 	late final Translations$video$en video = Translations$video$en.internal(_root);
 	late final Translations$placeholder$en placeholder = Translations$placeholder$en.internal(_root);
+	late final Translations$comments$en comments = Translations$comments$en.internal(_root);
 }
 
 // Path: nav
@@ -225,6 +226,33 @@ class Translations$placeholder$en {
 	String get description => 'This module is reserved for a future feature.';
 }
 
+// Path: comments
+class Translations$comments$en {
+	Translations$comments$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Comments'
+	String get title => 'Comments';
+
+	/// en: 'No comments yet'
+	String get empty => 'No comments yet';
+
+	/// en: 'Just now'
+	String get justNow => 'Just now';
+
+	/// en: '$count m ago'
+	String minutesAgo({required Object count}) => '${count} m ago';
+
+	/// en: '$count h ago'
+	String hoursAgo({required Object count}) => '${count} h ago';
+
+	/// en: '$count d ago'
+	String daysAgo({required Object count}) => '${count} d ago';
+}
+
 // Path: home.sections
 class Translations$home$sections$en {
 	Translations$home$sections$en.internal(this._root);
@@ -315,6 +343,12 @@ extension on Translations {
 			'video.unknownAuthor' => 'Unknown uploader',
 			'placeholder.title' => 'Coming soon',
 			'placeholder.description' => 'This module is reserved for a future feature.',
+			'comments.title' => 'Comments',
+			'comments.empty' => 'No comments yet',
+			'comments.justNow' => 'Just now',
+			'comments.minutesAgo' => ({required Object count}) => '${count} m ago',
+			'comments.hoursAgo' => ({required Object count}) => '${count} h ago',
+			'comments.daysAgo' => ({required Object count}) => '${count} d ago',
 			_ => null,
 		};
 	}

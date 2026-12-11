@@ -8,6 +8,7 @@ part of 'video_detail_model.dart';
 
 _VideoDetailModel _$VideoDetailModelFromJson(Map<String, dynamic> json) =>
     _VideoDetailModel(
+      aid: (json['aid'] as num?)?.toInt() ?? 0,
       bvid: json['bvid'] as String,
       title: json['title'] as String,
       coverUrl: json['coverUrl'] as String,
@@ -27,6 +28,7 @@ _VideoDetailModel _$VideoDetailModelFromJson(Map<String, dynamic> json) =>
 
 Map<String, dynamic> _$VideoDetailModelToJson(_VideoDetailModel instance) =>
     <String, dynamic>{
+      'aid': instance.aid,
       'bvid': instance.bvid,
       'title': instance.title,
       'coverUrl': instance.coverUrl,

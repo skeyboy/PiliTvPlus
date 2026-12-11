@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:dio/dio.dart';
 import 'package:injectable/injectable.dart';
 import 'package:pili_tv_core/pili_tv_core.dart' show getIt;
@@ -16,6 +18,23 @@ Future<void> configureDataDependencies({
 }) async {
   getIt.init(environment: environment);
 }
+
+/// Anonymous device identity sent on every request.
+///
+/// `/x/web-interface/view` answers **412** (intercepted) to a client that has
+/// never identified itself, which is why the detail page used to fall back to
+/// its offline sample and the player reported "cannot be played" — the fallback
+/// model has no `cid`. Any well-formed `buvid3` clears it; keeping one stable
+/// value per process also stops the server from treating every request as a
+/// brand-new client.
+final String _buvid3 = () {
+  final Random random = Random.secure();
+  String hex(int digits) => List<String>.generate(
+    digits,
+    (_) => random.nextInt(16).toRadixString(16),
+  ).join().toUpperCase();
+  return '${hex(8)}-${hex(4)}-${hex(4)}-${hex(4)}-${hex(12)}infoc';
+}();
 
 /// Provides the configured HTTP client for Retrofit repositories.
 @module
@@ -39,10 +58,12 @@ abstract class PiliDataModule {
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-          // Authenticated endpoints (nav, playurl, ...) all read the live jar.
-          if (cookies.hasSession) {
-            options.headers['Cookie'] = cookies.header;
-          }
+          // The device cookie goes out on every request; the account cookie,
+          // when there is one, is appended after it (see [_buvid3]).
+          final String device = 'buvid3=$_buvid3';
+          options.headers['Cookie'] = cookies.hasSession
+              ? '$device; ${cookies.header}'
+              : device;
           handler.next(options);
         },
       ),

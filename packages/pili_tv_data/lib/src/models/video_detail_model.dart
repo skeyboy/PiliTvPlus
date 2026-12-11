@@ -9,6 +9,7 @@ part 'video_detail_model.g.dart';
 @freezed
 abstract class VideoDetailModel with _$VideoDetailModel {
   const factory VideoDetailModel({
+    @Default(0) int aid,
     required String bvid,
     required String title,
     required String coverUrl,

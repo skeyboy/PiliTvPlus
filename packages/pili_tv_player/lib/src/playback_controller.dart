@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 import 'package:pili_tv_core/pili_tv_core.dart' show getIt;
 import 'package:pili_tv_data/pili_tv_data.dart';
-import 'package:video_player/video_player.dart';
+import 'package:pili_tv_platform/pili_tv_platform.dart';
 
 /// Lifecycle state of one playback session.
 enum TvPlaybackStatus {
@@ -20,11 +24,11 @@ enum TvPlaybackStatus {
 
 /// Transport snapshot of one playback session.
 ///
-/// Kept apart from [TvPlaybackStatus] on purpose: `video_player` republishes a
-/// value roughly twice a second while playing, and rebuilding a control bar
-/// (or, worse, the video surface) at that rate is pure waste. Widgets that only
-/// care about the timeline listen to this; widgets that care about *state*
-/// listen to the controller.
+/// Kept apart from [TvPlaybackStatus] on purpose: mpv republishes a position
+/// several times a second while playing, and rebuilding a control bar (or,
+/// worse, the video surface) at that rate is pure waste. Widgets that only care
+/// about the timeline listen to this; widgets that care about *state* listen to
+/// the controller.
 @immutable
 class TvPlaybackProgress {
   const TvPlaybackProgress({
@@ -57,19 +61,48 @@ class TvPlaybackProgress {
   int get hashCode => Object.hash(position, duration, buffered);
 }
 
-/// Owns a [VideoPlayerController] for one part of one video.
+/// Owns one libmpv instance ([Player]) plus its video output for one part of
+/// one video.
 ///
 /// The controller lives outside the widget tree so switching between the
-/// inline and the fullscreen presentation only re-parents the video texture
-/// instead of tearing the player down and restarting playback.
+/// inline and the fullscreen presentation only re-parents the same texture
+/// instead of tearing mpv down and restarting playback.
 ///
 /// Two notification channels, deliberately:
 /// * [TvPlaybackController] itself (a [ChangeNotifier]) fires only when the
 ///   *status* or the playing flag changes — a handful of times per session.
-/// * [transport] fires on every platform tick, and is the only thing the
+/// * [transport] fires on every position tick, and is the only thing the
 ///   progress bar and the clock listen to.
+///
+/// Native resources are per-session, not process-wide: [dispose] tears mpv
+/// down, so the decoder, its demuxer cache and its GPU surfaces are released
+/// when the detail page goes away instead of accumulating across pages. That
+/// is the whole point of not making this a singleton.
 class TvPlaybackController extends ChangeNotifier {
-  TvPlaybackController({required this.bvid, required this.cid});
+  TvPlaybackController({
+    required this.bvid,
+    required this.cid,
+    this.startAt = Duration.zero,
+  }) {
+    _player = Player(
+      configuration: const PlayerConfiguration(
+        title: 'PiliTvPlus',
+        // MPV logs are useful on a TV box with no debugger attached, but only
+        // at error level: `info` floods logcat at frame granularity.
+        logLevel: MPVLogLevel.error,
+      ),
+    );
+    _videoController = VideoController(
+      _player,
+      configuration: const VideoControllerConfiguration(
+        // Android decoder -> GPU path; falls back to software if the codec is
+        // unsupported, which is what a TV box expects for odd payloads.
+        enableHardwareAcceleration: true,
+      ),
+    );
+    _tuneForDevice();
+    _listen();
+  }
 
   /// CDN URLs are only served to requests that look like the web player.
   static const Map<String, String> _headers = <String, String>{
@@ -79,27 +112,53 @@ class TvPlaybackController extends ChangeNotifier {
     'Referer': 'https://www.bilibili.com/',
   };
 
+  /// How long a candidate URL may take to produce a frame or a duration.
+  ///
+  /// mpv reports a bad URL through [Player.stream.error] rather than by
+  /// throwing, and it does so fast; this timeout only covers hosts that accept
+  /// the connection and then stall.
+  static const Duration _candidateTimeout = Duration(seconds: 15);
+
   final String bvid;
   final int cid;
+
+  /// Where playback starts. Used when the detail page switches back to a video
+  /// the user had already watched part of.
+  final Duration startAt;
+
+  late final Player _player;
+  late final VideoController _videoController;
+
+  final List<StreamSubscription<Object?>> _subs =
+      <StreamSubscription<Object?>>[];
 
   /// Timeline of the current session; see the class comment.
   final ValueNotifier<TvPlaybackProgress> transport =
       ValueNotifier<TvPlaybackProgress>(const TvPlaybackProgress());
 
-  VideoPlayerController? _video;
+  /// Display aspect ratio of the current stream, so the widget can letterbox
+  /// without asking mpv on every build.
+  final ValueNotifier<double> aspectRatio = ValueNotifier<double>(16 / 9);
+
   TvPlaybackStatus _status = TvPlaybackStatus.idle;
   bool _disposed = false;
 
   /// Last playing flag seen, so [notifyListeners] only runs on real changes.
   bool _lastPlaying = false;
 
-  VideoPlayerController? get video => _video;
+  /// mpv keeps `playing == true` after end-of-file; this latches the end so the
+  /// control bar can show *play* again and resuming restarts from zero.
+  bool _completed = false;
+
+  /// Passed to [Video]; owns the texture this controller feeds.
+  VideoController get videoController => _videoController;
 
   TvPlaybackStatus get status => _status;
 
-  bool get isReady => _video != null && _video!.value.isInitialized;
+  bool get isReady => _status == TvPlaybackStatus.ready;
 
-  bool get isPlaying => _video?.value.isPlaying ?? false;
+  bool get isPlaying => _status == TvPlaybackStatus.ready && !_completed &&
+      _player.state.playing;
 
   Duration get position => transport.value.position;
 
@@ -111,6 +170,7 @@ class TvPlaybackController extends ChangeNotifier {
   Future<void> load() async {
     if (_disposed || _status == TvPlaybackStatus.loading) return;
     _status = TvPlaybackStatus.loading;
+    _completed = false;
     _notify();
 
     final VideoPlayInfo info = await getIt<PiliRepository>().loadPlayInfo(
@@ -119,8 +179,7 @@ class TvPlaybackController extends ChangeNotifier {
     );
     if (_disposed) return;
     if (info.url.isEmpty) {
-      _status = TvPlaybackStatus.failed;
-      _notify();
+      _fail();
       return;
     }
 
@@ -128,117 +187,251 @@ class TvPlaybackController extends ChangeNotifier {
     // answer 403 for a valid signature, so every candidate is attempted.
     final List<String> candidates = <String>[info.url, ...info.backupUrls];
     for (final String url in candidates) {
-      final VideoPlayerController next = VideoPlayerController.networkUrl(
-        Uri.parse(url),
-        httpHeaders: _headers,
-      );
-      try {
-        await next.initialize();
-        await next.setLooping(false);
-        if (_disposed) {
-          await next.dispose();
-          return;
-        }
-        _video = next..addListener(_onVideoChanged);
-        _status = TvPlaybackStatus.ready;
-        _lastPlaying = next.value.isPlaying;
-        _syncTransport(next.value);
-        await next.play();
-        _notify();
-        return;
-      } catch (_) {
-        await next.dispose();
+      final bool opened = await _openCandidate(url);
+      if (_disposed) return;
+      if (!opened) {
+        await _player.stop();
+        continue;
+      }
+      _status = TvPlaybackStatus.ready;
+      _completed = false;
+      _lastPlaying = false;
+      // Seek before the first play so the resume point never flashes frame 0.
+      if (startAt > Duration.zero) {
+        await _player.seek(startAt);
         if (_disposed) return;
       }
+      await _player.play();
+      if (_disposed) return;
+      // `playing` is re-read after play() so the first notify carries the real
+      // flag instead of the pre-play default.
+      _lastPlaying = _player.state.playing;
+      _notify();
+      return;
     }
 
-    _status = TvPlaybackStatus.failed;
-    _notify();
+    _fail();
   }
 
   void togglePlay() {
-    final VideoPlayerController? current = _video;
-    if (current == null || !current.value.isInitialized) return;
-    if (current.value.isPlaying) {
-      current.pause();
-    } else {
-      // Restart from the top when the user resumes a finished video.
-      if (current.value.position >= current.value.duration) {
-        current.seekTo(Duration.zero);
-      }
-      current.play();
+    if (_status != TvPlaybackStatus.ready) return;
+    if (isPlaying) {
+      _player.pause();
+      return;
     }
+    final Duration total = _player.state.duration;
+    if (_completed ||
+        (total > Duration.zero &&
+            _player.state.position >=
+                total - const Duration(milliseconds: 500))) {
+      _completed = false;
+      _player.seek(Duration.zero);
+    }
+    _player.play();
   }
 
   /// Pauses without toggling, used when the page is covered by another route
   /// or the app leaves the foreground.
   void pause() {
-    final VideoPlayerController? current = _video;
-    if (current == null) return;
-    if (current.value.isPlaying) current.pause();
+    if (_status != TvPlaybackStatus.ready) return;
+    if (_player.state.playing) _player.pause();
   }
 
   /// Moves [delta] from the current position, clamped to the stream bounds.
   void seekBy(Duration delta) {
-    final VideoPlayerController? current = _video;
-    if (current == null || !current.value.isInitialized) return;
-    final Duration total = current.value.duration;
-    Duration target = current.value.position + delta;
+    if (_status != TvPlaybackStatus.ready) return;
+    final Duration total = _player.state.duration;
+    Duration target = _player.state.position + delta;
     if (target < Duration.zero) target = Duration.zero;
     if (total > Duration.zero && target > total) target = total;
-    current.seekTo(target);
+    _completed = false;
+    _player.seek(target);
   }
 
   /// Drops the current stream and resolves it again.
   Future<void> retry() async {
-    final VideoPlayerController? current = _video;
-    _video = null;
     _lastPlaying = false;
+    _completed = false;
     _setTransport(const TvPlaybackProgress());
-    if (current != null) {
-      current.removeListener(_onVideoChanged);
-      await current.dispose();
-    }
+    aspectRatio.value = 16 / 9;
+    await _player.stop();
+    if (_disposed) return;
     _status = TvPlaybackStatus.idle;
     _notify();
     await load();
   }
 
-  void _onVideoChanged() {
-    final VideoPlayerController? current = _video;
-    if (current == null) return;
-    final VideoPlayerValue value = current.value;
-
-    _syncTransport(value);
-
-    bool stateChanged = false;
-    if (value.hasError && _status != TvPlaybackStatus.failed) {
-      _status = TvPlaybackStatus.failed;
-      stateChanged = true;
+  /// Opens one candidate and waits until mpv either produces a frame or a
+  /// duration (success) or reports an error (failure).
+  ///
+  /// The subscriptions are per-candidate so a stale error from a previous host
+  /// cannot fail the next attempt.
+  Future<bool> _openCandidate(String url) async {
+    final Completer<bool> settled = Completer<bool>();
+    void settle(bool ok) {
+      if (!settled.isCompleted) settled.complete(ok);
     }
-    if (value.isPlaying != _lastPlaying) {
-      _lastPlaying = value.isPlaying;
-      stateChanged = true;
+
+    final List<StreamSubscription<Object?>> watchers =
+        <StreamSubscription<Object?>>[
+          _player.stream.error.listen((String _) => settle(false)),
+          _player.stream.duration.listen((Duration d) {
+            if (d > Duration.zero) settle(true);
+          }),
+          _player.stream.videoParams.listen((VideoParams p) {
+            if ((p.w ?? 0) > 0 && (p.h ?? 0) > 0) settle(true);
+          }),
+        ];
+
+    try {
+      await _player.open(Media(url, httpHeaders: _headers), play: false);
+      return await settled.future.timeout(
+        _candidateTimeout,
+        onTimeout: () => false,
+      );
+    } catch (_) {
+      return false;
+    } finally {
+      for (final StreamSubscription<Object?> sub in watchers) {
+        await sub.cancel();
+      }
     }
-    // Buffering is intentionally not part of this: it flaps on a weak Wi-Fi
-    // link and would rebuild the whole control bar each time.
-    if (stateChanged) _notify();
   }
 
-  void _syncTransport(VideoPlayerValue value) {
+  /// Sizes mpv's caches from the host's memory tier.
+  ///
+  /// mpv ships desktop defaults: a forward demuxer cache large enough to hold
+  /// minutes of a high-bitrate stream. On a 1 GB TV box that cache is the
+  /// single biggest native allocation behind the decoder, and it is the one
+  /// that turns a `pipelineFull` warning into a stall. A short cache still
+  /// absorbs normal Wi-Fi jitter.
+  void _tuneForDevice() {
+    final PlatformPlayer? platform = _player.platform;
+    if (platform is! NativePlayer) return;
+
+    final TvDeviceTier tier = TvPlatform.profile.tier;
+    final String forward = switch (tier) {
+      TvDeviceTier.low => '12MiB',
+      TvDeviceTier.mid => '24MiB',
+      TvDeviceTier.high => '48MiB',
+    };
+    final String backward = switch (tier) {
+      TvDeviceTier.low => '4MiB',
+      TvDeviceTier.mid => '8MiB',
+      TvDeviceTier.high => '16MiB',
+    };
+    // Forward cache expressed in *time* as well, so a short clip cannot be
+    // cached as if it were a feature film.
+    final String cacheSecs = switch (tier) {
+      TvDeviceTier.low => '20',
+      TvDeviceTier.mid => '40',
+      TvDeviceTier.high => '60',
+    };
+
+    for (final MapEntry<String, String> option in <String, String>{
+      'demuxer-max-bytes': forward,
+      'demuxer-max-back-bytes': backward,
+      'cache-secs': cacheSecs,
+      // Keeps the guest Wi-Fi path honest: idle network reads do not keep the
+      // radio awake while paused.
+      'cache-pause-initial': 'yes',
+    }.entries) {
+      // Runtime properties can be rejected by an mpv build (or be unknown on
+      // the web backend); a rejected tuning knob must never break playback.
+      unawaited(
+        platform
+            .setProperty(option.key, option.value)
+            .catchError((Object _) {}),
+      );
+    }
+  }
+
+  void _listen() {
+    _subs.addAll(<StreamSubscription<Object?>>[
+      _player.stream.position.listen(_onPosition),
+      _player.stream.duration.listen(_onDuration),
+      _player.stream.buffer.listen(_onBuffer),
+      _player.stream.playing.listen(_onPlaying),
+      _player.stream.completed.listen(_onCompleted),
+      _player.stream.videoParams.listen(_onVideoParams),
+      // Only a *loading* failure is a real failure: once ready, mpv retries
+      // network reads internally and emits transient errors that would
+      // otherwise flash the retry overlay over playable video.
+      _player.stream.error.listen((String _) {
+        if (_status == TvPlaybackStatus.loading) _fail();
+      }),
+    ]);
+  }
+
+  void _onPosition(Duration value) {
+    final TvPlaybackProgress current = transport.value;
+    if (current.position == value) return;
     _setTransport(
       TvPlaybackProgress(
-        position: value.position,
-        duration: value.duration,
-        buffered: value.buffered.isEmpty ? Duration.zero : value.buffered.last.end,
+        position: value,
+        duration: current.duration,
+        buffered: current.buffered,
       ),
     );
+  }
+
+  void _onDuration(Duration value) {
+    final TvPlaybackProgress current = transport.value;
+    if (current.duration == value) return;
+    _setTransport(
+      TvPlaybackProgress(
+        position: current.position,
+        duration: value,
+        buffered: current.buffered,
+      ),
+    );
+  }
+
+  void _onBuffer(Duration value) {
+    final TvPlaybackProgress current = transport.value;
+    if (current.buffered == value) return;
+    _setTransport(
+      TvPlaybackProgress(
+        position: current.position,
+        duration: current.duration,
+        buffered: value,
+      ),
+    );
+  }
+
+  void _onPlaying(bool value) {
+    // Buffering is intentionally not part of this: it flaps on a weak Wi-Fi
+    // link and would rebuild the whole control bar each time.
+    if (value == _lastPlaying) return;
+    _lastPlaying = value;
+    _notify();
+  }
+
+  void _onCompleted(bool value) {
+    if (value == _completed) return;
+    _completed = value;
+    _notify();
+  }
+
+  void _onVideoParams(VideoParams params) {
+    final int width = params.w ?? 0;
+    final int height = params.h ?? 0;
+    if (width <= 0 || height <= 0) return;
+    final double ratio = width / height;
+    if (ratio == aspectRatio.value) return;
+    aspectRatio.value = ratio;
+  }
+
+  void _fail() {
+    if (_disposed) return;
+    _status = TvPlaybackStatus.failed;
+    _notify();
   }
 
   void _setTransport(TvPlaybackProgress next) {
     if (_disposed) return;
     // ValueNotifier already skips equal values; the explicit check keeps the
-    // allocation out of the 2 Hz path as well.
+    // allocation out of the per-tick path as well.
     if (transport.value == next) return;
     transport.value = next;
   }
@@ -251,13 +444,14 @@ class TvPlaybackController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    final VideoPlayerController? current = _video;
-    _video = null;
-    if (current != null) {
-      current.removeListener(_onVideoChanged);
-      current.dispose();
+    for (final StreamSubscription<Object?> sub in _subs) {
+      unawaited(sub.cancel());
     }
+    _subs.clear();
     transport.dispose();
+    aspectRatio.dispose();
+    // Releases the decoder, the demuxer cache and the texture.
+    unawaited(_player.dispose());
     super.dispose();
   }
 }

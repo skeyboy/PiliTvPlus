@@ -17,6 +17,9 @@ abstract class PopularItem with _$PopularItem {
     @JsonKey(name: 'stat') @Default(PopularStat()) PopularStat stat,
     @JsonKey(name: 'duration') @Default(0) int duration,
     @JsonKey(name: 'pubdate') @Default(0) int pubdate,
+    // Region hint used by the sidebar online category loader.
+    @JsonKey(name: 'tid') @Default(0) int tid,
+    @JsonKey(name: 'tname') @Default('') String tname,
     // The web API occasionally returns a map like {'content': '...'} here.
     @JsonKey(name: 'rcmd_reason') Object? rcmdReason,
   }) = _PopularItem;

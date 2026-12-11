@@ -17,6 +17,11 @@ class TvFocusable extends StatefulWidget {
     this.highlight = true,
     this.revealOnFocus = true,
     this.onFocusChanged,
+    this.focusScale = 1.03,
+    this.rimWidth = 1,
+    this.rimRadius = 15,
+    this.glowRadius = 8,
+    this.glowOpacity = 0.08,
     super.key,
   });
 
@@ -25,6 +30,24 @@ class TvFocusable extends StatefulWidget {
   final bool autofocus;
   final FocusNode? focusNode;
   final bool highlight;
+
+  /// How much the content grows when focused.
+  ///
+  /// 1.03 is the quiet default for dense grids and the sidebar. Hero surfaces
+  /// (the detail page's recommendation cards) pass a larger value so the
+  /// remote's position is obvious from across a room.
+  final double focusScale;
+
+  /// Thickness of the rim. Kept at 1 outside hero surfaces: a thicker rim on
+  /// every grid cell reads as noise.
+  final double rimWidth;
+
+  /// Corner radius of the rim; must match the child's own radius.
+  final double rimRadius;
+
+  /// Blur of the focus glow, and how opaque it is.
+  final double glowRadius;
+  final double glowOpacity;
 
   /// Scrolls this widget into view when it gains focus.
   ///
@@ -42,9 +65,6 @@ class TvFocusable extends StatefulWidget {
 }
 
 class _TvFocusableState extends State<TvFocusable> {
-  /// Thickness of the focus rim, drawn just outside the content.
-  static const double _rimWidth = 1;
-
   late FocusNode _node;
   LogicalKeyboardKey? _pressedConfirm;
 
@@ -94,16 +114,20 @@ class _TvFocusableState extends State<TvFocusable> {
   @override
   Widget build(BuildContext context) {
     final focused = _node.hasFocus;
+    final bool reducedMotion = MediaQuery.disableAnimationsOf(context);
     final primary = Theme.of(context).colorScheme.primary;
 
     Widget visual = ExcludeFocus(child: widget.child);
     if (widget.highlight) {
       // The rim is painted *outside* the child bounds so the content can fill
       // the whole tile: no inner padding, no shrinking border.
+      final double rim = widget.rimWidth;
       visual = AnimatedScale(
-        duration: const Duration(milliseconds: 150),
+        duration: reducedMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 150),
         curve: Curves.easeOutCubic,
-        scale: focused ? 1.03 : 1.0,
+        scale: focused && !reducedMotion ? widget.focusScale : 1.0,
         child: Stack(
           clipBehavior: Clip.none,
           fit: StackFit.passthrough,
@@ -111,20 +135,19 @@ class _TvFocusableState extends State<TvFocusable> {
             visual,
             if (focused)
               Positioned(
-                left: -_rimWidth,
-                top: -_rimWidth,
-                right: -_rimWidth,
-                bottom: -_rimWidth,
+                left: -rim,
+                top: -rim,
+                right: -rim,
+                bottom: -rim,
                 child: IgnorePointer(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(15),
-                      border: Border.all(color: primary, width: _rimWidth),
+                      borderRadius: BorderRadius.circular(widget.rimRadius),
+                      border: Border.all(color: primary, width: rim),
                       boxShadow: <BoxShadow>[
-                        // Deliberately faint: the rim alone marks focus.
                         BoxShadow(
-                          color: primary.withValues(alpha: 0.08),
-                          blurRadius: 8,
+                          color: primary.withValues(alpha: widget.glowOpacity),
+                          blurRadius: widget.glowRadius,
                         ),
                       ],
                     ),

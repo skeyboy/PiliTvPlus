@@ -47,6 +47,7 @@ class TranslationsZhCn extends Translations with BaseTranslations<AppLocale, Tra
 	@override late final _Translations$mine$zh_CN mine = _Translations$mine$zh_CN._(_root);
 	@override late final _Translations$video$zh_CN video = _Translations$video$zh_CN._(_root);
 	@override late final _Translations$placeholder$zh_CN placeholder = _Translations$placeholder$zh_CN._(_root);
+	@override late final _Translations$comments$zh_CN comments = _Translations$comments$zh_CN._(_root);
 }
 
 // Path: nav
@@ -149,6 +150,21 @@ class _Translations$placeholder$zh_CN extends Translations$placeholder$en {
 	@override String get description => '该模块为后续功能预留。';
 }
 
+// Path: comments
+class _Translations$comments$zh_CN extends Translations$comments$en {
+	_Translations$comments$zh_CN._(TranslationsZhCn root) : this._root = root, super.internal(root);
+
+	final TranslationsZhCn _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => '评论';
+	@override String get empty => '暂无评论';
+	@override String get justNow => '刚刚';
+	@override String minutesAgo({required Object count}) => '${count} 分钟前';
+	@override String hoursAgo({required Object count}) => '${count} 小时前';
+	@override String daysAgo({required Object count}) => '${count} 天前';
+}
+
 // Path: home.sections
 class _Translations$home$sections$zh_CN extends Translations$home$sections$en {
 	_Translations$home$sections$zh_CN._(TranslationsZhCn root) : this._root = root, super.internal(root);
@@ -225,6 +241,12 @@ extension on TranslationsZhCn {
 			'video.unknownAuthor' => '未知UP主',
 			'placeholder.title' => '敬请期待',
 			'placeholder.description' => '该模块为后续功能预留。',
+			'comments.title' => '评论',
+			'comments.empty' => '暂无评论',
+			'comments.justNow' => '刚刚',
+			'comments.minutesAgo' => ({required Object count}) => '${count} 分钟前',
+			'comments.hoursAgo' => ({required Object count}) => '${count} 小时前',
+			'comments.daysAgo' => ({required Object count}) => '${count} 天前',
 			_ => null,
 		};
 	}

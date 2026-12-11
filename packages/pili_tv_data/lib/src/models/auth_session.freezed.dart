@@ -16,7 +16,9 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$AuthSession {
 
- bool get isLogin; int get mid; String get uname; String get face; int get level; Map<String, String> get cookies;
+ bool get isLogin; int get mid; String get uname; String get face; int get level; int get experience;/// Coin balance mirrored from `/x/web-interface/nav`.
+ double get money;/// `0` for a regular account, `1` while a VIP subscription is active.
+ int get vipStatus; Map<String, String> get cookies;
 /// Create a copy of AuthSession
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,20 +32,20 @@ $AuthSessionCopyWith<AuthSession> get copyWith => _$AuthSessionCopyWithImpl<Auth
 @override
 bool operator ==(Object other) {
   final _this = this as AuthSession;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AuthSession&&(identical(other.isLogin, _this.isLogin) || other.isLogin == _this.isLogin)&&(identical(other.mid, _this.mid) || other.mid == _this.mid)&&(identical(other.uname, _this.uname) || other.uname == _this.uname)&&(identical(other.face, _this.face) || other.face == _this.face)&&(identical(other.level, _this.level) || other.level == _this.level)&&const DeepCollectionEquality().equals(other.cookies, _this.cookies));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is AuthSession&&(identical(other.isLogin, _this.isLogin) || other.isLogin == _this.isLogin)&&(identical(other.mid, _this.mid) || other.mid == _this.mid)&&(identical(other.uname, _this.uname) || other.uname == _this.uname)&&(identical(other.face, _this.face) || other.face == _this.face)&&(identical(other.level, _this.level) || other.level == _this.level)&&(identical(other.experience, _this.experience) || other.experience == _this.experience)&&(identical(other.money, _this.money) || other.money == _this.money)&&(identical(other.vipStatus, _this.vipStatus) || other.vipStatus == _this.vipStatus)&&const DeepCollectionEquality().equals(other.cookies, _this.cookies));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as AuthSession;
-  return Object.hash(runtimeType,_this.isLogin,_this.mid,_this.uname,_this.face,_this.level,const DeepCollectionEquality().hash(_this.cookies));
+  return Object.hash(runtimeType,_this.isLogin,_this.mid,_this.uname,_this.face,_this.level,_this.experience,_this.money,_this.vipStatus,const DeepCollectionEquality().hash(_this.cookies));
 }
 
 @override
 String toString() {
   final _this = this as AuthSession;
-  return 'AuthSession(isLogin: ${_this.isLogin}, mid: ${_this.mid}, uname: ${_this.uname}, face: ${_this.face}, level: ${_this.level}, cookies: ${_this.cookies})';
+  return 'AuthSession(isLogin: ${_this.isLogin}, mid: ${_this.mid}, uname: ${_this.uname}, face: ${_this.face}, level: ${_this.level}, experience: ${_this.experience}, money: ${_this.money}, vipStatus: ${_this.vipStatus}, cookies: ${_this.cookies})';
 }
 
 
@@ -54,7 +56,7 @@ abstract mixin class $AuthSessionCopyWith<$Res>  {
   factory $AuthSessionCopyWith(AuthSession value, $Res Function(AuthSession) _then) = _$AuthSessionCopyWithImpl;
 @useResult
 $Res call({
- bool isLogin, int mid, String uname, String face, int level, Map<String, String> cookies
+ bool isLogin, int mid, String uname, String face, int level, int experience, double money, int vipStatus, Map<String, String> cookies
 });
 
 
@@ -71,13 +73,16 @@ class _$AuthSessionCopyWithImpl<$Res>
 
 /// Create a copy of AuthSession
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? isLogin = null,Object? mid = null,Object? uname = null,Object? face = null,Object? level = null,Object? cookies = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? isLogin = null,Object? mid = null,Object? uname = null,Object? face = null,Object? level = null,Object? experience = null,Object? money = null,Object? vipStatus = null,Object? cookies = null,}) {
   return _then(AuthSession(
 isLogin: null == isLogin ? _self.isLogin : isLogin // ignore: cast_nullable_to_non_nullable
 as bool,mid: null == mid ? _self.mid : mid // ignore: cast_nullable_to_non_nullable
 as int,uname: null == uname ? _self.uname : uname // ignore: cast_nullable_to_non_nullable
 as String,face: null == face ? _self.face : face // ignore: cast_nullable_to_non_nullable
 as String,level: null == level ? _self.level : level // ignore: cast_nullable_to_non_nullable
+as int,experience: null == experience ? _self.experience : experience // ignore: cast_nullable_to_non_nullable
+as int,money: null == money ? _self.money : money // ignore: cast_nullable_to_non_nullable
+as double,vipStatus: null == vipStatus ? _self.vipStatus : vipStatus // ignore: cast_nullable_to_non_nullable
 as int,cookies: null == cookies ? _self.cookies : cookies // ignore: cast_nullable_to_non_nullable
 as Map<String, String>,
   ));
@@ -164,10 +169,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool isLogin,  int mid,  String uname,  String face,  int level,  Map<String, String> cookies)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool isLogin,  int mid,  String uname,  String face,  int level,  int experience,  double money,  int vipStatus,  Map<String, String> cookies)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _AuthSession() when $default != null:
-return $default(_that.isLogin,_that.mid,_that.uname,_that.face,_that.level,_that.cookies);case _:
+return $default(_that.isLogin,_that.mid,_that.uname,_that.face,_that.level,_that.experience,_that.money,_that.vipStatus,_that.cookies);case _:
   return orElse();
 
 }
@@ -185,10 +190,10 @@ return $default(_that.isLogin,_that.mid,_that.uname,_that.face,_that.level,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool isLogin,  int mid,  String uname,  String face,  int level,  Map<String, String> cookies)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool isLogin,  int mid,  String uname,  String face,  int level,  int experience,  double money,  int vipStatus,  Map<String, String> cookies)  $default,) {final _that = this;
 switch (_that) {
 case _AuthSession():
-return $default(_that.isLogin,_that.mid,_that.uname,_that.face,_that.level,_that.cookies);case _:
+return $default(_that.isLogin,_that.mid,_that.uname,_that.face,_that.level,_that.experience,_that.money,_that.vipStatus,_that.cookies);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -205,10 +210,10 @@ return $default(_that.isLogin,_that.mid,_that.uname,_that.face,_that.level,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool isLogin,  int mid,  String uname,  String face,  int level,  Map<String, String> cookies)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool isLogin,  int mid,  String uname,  String face,  int level,  int experience,  double money,  int vipStatus,  Map<String, String> cookies)?  $default,) {final _that = this;
 switch (_that) {
 case _AuthSession() when $default != null:
-return $default(_that.isLogin,_that.mid,_that.uname,_that.face,_that.level,_that.cookies);case _:
+return $default(_that.isLogin,_that.mid,_that.uname,_that.face,_that.level,_that.experience,_that.money,_that.vipStatus,_that.cookies);case _:
   return null;
 
 }
@@ -220,7 +225,7 @@ return $default(_that.isLogin,_that.mid,_that.uname,_that.face,_that.level,_that
 @JsonSerializable()
 
 class _AuthSession implements AuthSession {
-  const _AuthSession({this.isLogin = false, this.mid = 0, this.uname = '', this.face = '', this.level = 0,  Map<String, String> cookies = const <String, String>{}}): _cookies = cookies;
+  const _AuthSession({this.isLogin = false, this.mid = 0, this.uname = '', this.face = '', this.level = 0, this.experience = 0, this.money = 0, this.vipStatus = 0,  Map<String, String> cookies = const <String, String>{}}): _cookies = cookies;
   factory _AuthSession.fromJson(Map<String, dynamic> json) => _$AuthSessionFromJson(json);
 
 @override@JsonKey() final  bool isLogin;
@@ -228,6 +233,11 @@ class _AuthSession implements AuthSession {
 @override@JsonKey() final  String uname;
 @override@JsonKey() final  String face;
 @override@JsonKey() final  int level;
+@override@JsonKey() final  int experience;
+/// Coin balance mirrored from `/x/web-interface/nav`.
+@override@JsonKey() final  double money;
+/// `0` for a regular account, `1` while a VIP subscription is active.
+@override@JsonKey() final  int vipStatus;
  final  Map<String, String> _cookies;
 @override@JsonKey() Map<String, String> get cookies {
   if (_cookies is EqualUnmodifiableMapView) return _cookies;
@@ -249,18 +259,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _AuthSession&&(identical(other.isLogin, isLogin) || other.isLogin == isLogin)&&(identical(other.mid, mid) || other.mid == mid)&&(identical(other.uname, uname) || other.uname == uname)&&(identical(other.face, face) || other.face == face)&&(identical(other.level, level) || other.level == level)&&const DeepCollectionEquality().equals(other.cookies, _cookies));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _AuthSession&&(identical(other.isLogin, isLogin) || other.isLogin == isLogin)&&(identical(other.mid, mid) || other.mid == mid)&&(identical(other.uname, uname) || other.uname == uname)&&(identical(other.face, face) || other.face == face)&&(identical(other.level, level) || other.level == level)&&(identical(other.experience, experience) || other.experience == experience)&&(identical(other.money, money) || other.money == money)&&(identical(other.vipStatus, vipStatus) || other.vipStatus == vipStatus)&&const DeepCollectionEquality().equals(other.cookies, _cookies));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,isLogin,mid,uname,face,level,const DeepCollectionEquality().hash(_cookies));
+    return Object.hash(runtimeType,isLogin,mid,uname,face,level,experience,money,vipStatus,const DeepCollectionEquality().hash(_cookies));
 }
 
 @override
 String toString() {
-    return 'AuthSession(isLogin: $isLogin, mid: $mid, uname: $uname, face: $face, level: $level, cookies: $cookies)';
+    return 'AuthSession(isLogin: $isLogin, mid: $mid, uname: $uname, face: $face, level: $level, experience: $experience, money: $money, vipStatus: $vipStatus, cookies: $cookies)';
 }
 
 
@@ -271,7 +281,7 @@ abstract mixin class _$AuthSessionCopyWith<$Res> implements $AuthSessionCopyWith
   factory _$AuthSessionCopyWith(_AuthSession value, $Res Function(_AuthSession) _then) = __$AuthSessionCopyWithImpl;
 @override @useResult
 $Res call({
- bool isLogin, int mid, String uname, String face, int level, Map<String, String> cookies
+ bool isLogin, int mid, String uname, String face, int level, int experience, double money, int vipStatus, Map<String, String> cookies
 });
 
 
@@ -288,13 +298,16 @@ class __$AuthSessionCopyWithImpl<$Res>
 
 /// Create a copy of AuthSession
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? isLogin = null,Object? mid = null,Object? uname = null,Object? face = null,Object? level = null,Object? cookies = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? isLogin = null,Object? mid = null,Object? uname = null,Object? face = null,Object? level = null,Object? experience = null,Object? money = null,Object? vipStatus = null,Object? cookies = null,}) {
   return _then(_AuthSession(
 isLogin: null == isLogin ? _self.isLogin : isLogin // ignore: cast_nullable_to_non_nullable
 as bool,mid: null == mid ? _self.mid : mid // ignore: cast_nullable_to_non_nullable
 as int,uname: null == uname ? _self.uname : uname // ignore: cast_nullable_to_non_nullable
 as String,face: null == face ? _self.face : face // ignore: cast_nullable_to_non_nullable
 as String,level: null == level ? _self.level : level // ignore: cast_nullable_to_non_nullable
+as int,experience: null == experience ? _self.experience : experience // ignore: cast_nullable_to_non_nullable
+as int,money: null == money ? _self.money : money // ignore: cast_nullable_to_non_nullable
+as double,vipStatus: null == vipStatus ? _self.vipStatus : vipStatus // ignore: cast_nullable_to_non_nullable
 as int,cookies: null == cookies ? _self._cookies : cookies // ignore: cast_nullable_to_non_nullable
 as Map<String, String>,
   ));

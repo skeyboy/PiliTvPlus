@@ -3,4 +3,5 @@
 library;
 
 export 'src/providers/auth_providers.dart';
+export 'src/providers/nav_stat_provider.dart';
 export 'src/tv_mine_section.dart';

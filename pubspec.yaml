@@ -17,6 +17,7 @@ workspace:
   - packages/pili_tv_detail
   - packages/pili_tv_player
   - packages/pili_tv_account
+  - packages/pili_tv_comment
 
 dev_dependencies:
   build_runner: ^2.16.2

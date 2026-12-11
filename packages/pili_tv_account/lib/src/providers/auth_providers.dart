@@ -1,21 +1,20 @@
-library;
-
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pili_tv_core/pili_tv_core.dart' show getIt;
 import 'package:pili_tv_data/pili_tv_data.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'auth_providers.g.dart';
 
 /// Account session shown by the "Mine" header.
 ///
 /// Backed by [getIt]<[AuthRepository]> so every package sees the same cookies
 /// and identity; the notifier only mirrors the repository state.
-final authSessionProvider = NotifierProvider<AuthSessionNotifier, AuthSession>(
-  AuthSessionNotifier.new,
-);
-
-/// Holds the current [AuthSession] and restores the persisted one once.
-class AuthSessionNotifier extends Notifier<AuthSession> {
+///
+/// `keepAlive` keeps the session alive for the whole app run; signing out is an
+/// explicit action, not a side effect of navigating away.
+@Riverpod(keepAlive: true)
+class AuthSessionNotifier extends _$AuthSessionNotifier {
   @override
   AuthSession build() {
     // Deferred so the first frame is not blocked and so `state` is never
@@ -86,12 +85,11 @@ class LoginQrState {
 }
 
 /// QR sign-in controller: creates the handshake and polls it every 2 seconds.
-final loginQrProvider = NotifierProvider<LoginQrNotifier, LoginQrState>(
-  LoginQrNotifier.new,
-);
-
-/// Drives [LoginQrState]; the timer only lives while a QR code is on screen.
-class LoginQrNotifier extends Notifier<LoginQrState> {
+///
+/// `keepAlive` holds the handshake while the panel is open; the timer itself is
+/// cancelled on dispose/cancel so a closed panel never keeps polling.
+@riverpod
+class LoginQrNotifier extends _$LoginQrNotifier {
   /// Bilibili expires an unconfirmed handshake in roughly three minutes, so a
   /// two second tick keeps the confirm latency invisible without flooding.
   static const Duration _pollInterval = Duration(seconds: 2);
@@ -100,6 +98,7 @@ class LoginQrNotifier extends Notifier<LoginQrState> {
 
   /// Guards against overlapping polls when the request outlives one tick.
   bool _polling = false;
+  int _generation = 0;
 
   @override
   LoginQrState build() {
@@ -110,9 +109,10 @@ class LoginQrNotifier extends Notifier<LoginQrState> {
   /// Requests a fresh QR code and starts polling it.
   Future<void> start() async {
     _stopTimer();
+    final int generation = ++_generation;
     state = const LoginQrState(status: LoginQrStatus.loading);
     final LoginQrData? qr = await getIt<AuthRepository>().createLoginQr();
-    if (!ref.mounted) return;
+    if (!ref.mounted || generation != _generation) return;
     if (qr == null || qr.url.trim().isEmpty || qr.qrcodeKey.trim().isEmpty) {
       state = const LoginQrState(status: LoginQrStatus.failed);
       return;
@@ -127,6 +127,7 @@ class LoginQrNotifier extends Notifier<LoginQrState> {
   /// Stops polling and returns to [LoginQrStatus.idle]; used when the panel
   /// is dismissed before the login completes.
   void cancel() {
+    ++_generation;
     _stopTimer();
     if (!ref.mounted) return;
     state = const LoginQrState();
@@ -142,10 +143,12 @@ class LoginQrNotifier extends Notifier<LoginQrState> {
       return;
     }
     _polling = true;
+    final int generation = _generation;
     try {
-      final LoginPollOutcome outcome = await getIt<AuthRepository>()
-          .pollLogin(qr.qrcodeKey);
-      if (!ref.mounted) return;
+      final LoginPollOutcome outcome = await getIt<AuthRepository>().pollLogin(
+        qr.qrcodeKey,
+      );
+      if (!ref.mounted || generation != _generation) return;
       switch (outcome.status) {
         case LoginPollStatus.success:
           final AuthSession? session = outcome.session;

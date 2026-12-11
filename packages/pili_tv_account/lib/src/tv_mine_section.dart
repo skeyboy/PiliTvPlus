@@ -11,6 +11,7 @@ import 'package:pili_tv_ui/pili_tv_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'providers/auth_providers.dart';
+import 'providers/nav_stat_provider.dart';
 
 /// One selectable destination inside the "Mine" section.
 class _MineEntry {
@@ -45,6 +46,12 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
 
   static const double _avatarSize = 56;
 
+  /// Height of one counter tile; keeps every stat target TV-friendly.
+  static const double _statTileHeight = 48;
+
+  /// Smallest tappable/focusable box the D-pad should ever have to land on.
+  static const BoxConstraints _minTarget = BoxConstraints(minHeight: 48);
+
   int _selected = 0;
 
   /// Whether the QR panel currently covers the preview area.
@@ -54,6 +61,10 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   final FocusNode _settingsNode = FocusNode(debugLabel: 'TvMine-settings');
   final FocusNode _signOutNode = FocusNode(debugLabel: 'TvMine-signOut');
   final FocusNode _loginNode = FocusNode(debugLabel: 'TvMine-login');
+  final FocusNode _loginButtonNode = FocusNode(
+    debugLabel: 'TvMine-loginButton',
+  );
+  final FocusNode _statsNode = FocusNode(debugLabel: 'TvMine-stats');
   final FocusNode _refreshNode = FocusNode(debugLabel: 'TvMine-refreshQr');
   final FocusNode _backNode = FocusNode(debugLabel: 'TvMine-back');
 
@@ -63,6 +74,8 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     _settingsNode.dispose();
     _signOutNode.dispose();
     _loginNode.dispose();
+    _loginButtonNode.dispose();
+    _statsNode.dispose();
     _refreshNode.dispose();
     _backNode.dispose();
     super.dispose();
@@ -111,35 +124,44 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _finishLogin());
     }
 
-    return FocusTraversalGroup(
-      child: DecoratedBox(
-        decoration: const BoxDecoration(color: TvPalette.background),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            TvSpacing.lg,
-            TvSpacing.md,
-            TvSpacing.lg,
-            TvSpacing.md,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              _buildHeader(session),
-              const SizedBox(height: TvSpacing.md),
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    SizedBox(
-                      width: _railWidth,
-                      child: _buildEntries(session),
-                    ),
-                    const SizedBox(width: TvSpacing.md),
-                    Expanded(child: _buildPreview(destinations, qrState)),
-                  ],
+    return TvBackScope(
+      onBack: () {
+        if (!_loginOpen) return false;
+        _closeLogin();
+        return true;
+      },
+      child: FocusTraversalGroup(
+        child: DecoratedBox(
+          decoration: const BoxDecoration(color: TvPalette.background),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              TvSpacing.lg,
+              TvSpacing.md,
+              TvSpacing.lg,
+              TvSpacing.md,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                _buildHeader(session),
+                const SizedBox(height: TvSpacing.sm),
+                _buildStats(session),
+                const SizedBox(height: TvSpacing.md),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      SizedBox(
+                        width: _railWidth,
+                        child: _buildEntries(session),
+                      ),
+                      const SizedBox(width: TvSpacing.md),
+                      Expanded(child: _buildPreview(destinations, qrState)),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -177,7 +199,16 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
               ),
               const SizedBox(height: 2),
               if (loggedIn)
-                _buildLevelBadge(session.level)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    _buildLevelBadge(session.level),
+                    if (session.vipStatus > 0) ...<Widget>[
+                      const SizedBox(width: TvSpacing.xs),
+                      _buildVipBadge(),
+                    ],
+                  ],
+                )
               else
                 Text(
                   t.mine.loginHint,
@@ -194,9 +225,11 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
         if (!loggedIn) ...<Widget>[
           const SizedBox(width: TvSpacing.md),
           TvFocusable(
-            focusNode: _loginNode,
+            focusNode: _loginButtonNode,
             onActivate: _openLogin,
             child: Container(
+              constraints: _minTarget,
+              alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(
                 horizontal: TvSpacing.md,
                 vertical: TvSpacing.sm,
@@ -220,16 +253,20 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     );
   }
 
+  /// Guest avatar: the picture itself is the sign-in target, so a remote
+  /// without the side button still has a reachable entry point.
   Widget _buildAvatar(AuthSession session) {
     final bool hasFace = session.isLogin && session.face.trim().isNotEmpty;
-    return Container(
+    final Widget circle = Container(
       width: _avatarSize,
       height: _avatarSize,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: TvPalette.surfaceRaised,
         shape: BoxShape.circle,
-        border: Border.all(color: TvPalette.outline),
+        border: Border.all(
+          color: session.isLogin ? TvPalette.outline : TvPalette.primary,
+        ),
       ),
       child: hasFace
           ? TvNetworkImage(session.face)
@@ -239,13 +276,173 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
               color: TvPalette.onBackgroundMuted,
             ),
     );
+    if (session.isLogin) return circle;
+
+    return TvFocusable(
+      focusNode: _loginNode,
+      onActivate: _openLogin,
+      child: SizedBox(
+        width: _avatarSize,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            circle,
+            const SizedBox(height: 2),
+            Text(
+              _labels.tapToLogin,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.fade,
+              style: const TextStyle(
+                color: TvPalette.secondary,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Relationship counters
+  // ---------------------------------------------------------------------------
+
+  /// One row of account counters under the header (dynamic / following /
+  /// follower / coins), plus a focusable refresh.
+  ///
+  /// The numbers read `-` until [navStatProvider] resolves — and stay `-` for a
+  /// guest, whose counters are unknown rather than zero.
+  Widget _buildStats(AuthSession session) {
+    final AsyncValue<NavStat?> async = ref.watch(navStatProvider);
+    final NavStat? stat = async.value;
+    final Translations tr = Translations.of(context);
+
+    return Wrap(
+      spacing: TvSpacing.sm,
+      runSpacing: TvSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: <Widget>[
+        _statTile(
+          icon: Icons.dynamic_feed_outlined,
+          label: tr.mine.dynamic,
+          value: _formatCount(stat?.dynamicCount),
+        ),
+        _statTile(
+          icon: Icons.favorite_border,
+          label: _labels.following,
+          value: _formatCount(stat?.following),
+        ),
+        _statTile(
+          icon: Icons.people_outline,
+          label: _labels.follower,
+          value: _formatCount(stat?.follower),
+        ),
+        _statTile(
+          icon: Icons.monetization_on_outlined,
+          label: _labels.coins,
+          value: session.isLogin ? _formatMoney(session.money) : '-',
+        ),
+        _statTile(
+          icon: Icons.trending_up,
+          label: _labels.experience,
+          value: session.isLogin ? '${session.experience}' : '-',
+        ),
+        if (session.isLogin)
+          TvFocusable(
+            focusNode: _statsNode,
+            onActivate: () => ref.invalidate(navStatProvider),
+            child: Container(
+              height: _statTileHeight,
+              padding: const EdgeInsets.symmetric(horizontal: TvSpacing.md),
+              decoration: BoxDecoration(
+                color: TvPalette.surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: TvPalette.outline),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(
+                    async.isLoading ? Icons.hourglass_top : Icons.refresh,
+                    size: 18,
+                    color: TvPalette.onBackgroundMuted,
+                  ),
+                  const SizedBox(width: TvSpacing.xs),
+                  Text(
+                    _labels.refreshStats,
+                    style: const TextStyle(
+                      color: TvPalette.onBackgroundMuted,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _statTile({
+    required IconData icon,
+    required String label,
+    required String value,
+  }) => Container(
+    height: _statTileHeight,
+    padding: const EdgeInsets.symmetric(horizontal: TvSpacing.md),
+    decoration: BoxDecoration(
+      color: TvPalette.surface,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: TvPalette.outline),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Icon(icon, size: 18, color: TvPalette.onBackgroundMuted),
+        const SizedBox(width: TvSpacing.xs),
+        Text(
+          value,
+          style: const TextStyle(
+            color: TvPalette.onBackground,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(width: TvSpacing.xs),
+        Text(
+          label,
+          style: const TextStyle(
+            color: TvPalette.onBackgroundMuted,
+            fontSize: 13,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  /// Compact counter text: `-` while unknown, `1.2万` past ten thousand.
+  static String _formatCount(int? value) {
+    if (value == null) return '-';
+    if (value < 10000) return '$value';
+    final double wan = value / 10000;
+    final String text = wan >= 100
+        ? wan.toStringAsFixed(0)
+        : wan.toStringAsFixed(1);
+    return '${text.replaceAll(RegExp(r'\.0$'), '')}万';
+  }
+
+  static String _formatMoney(double value) {
+    if (value <= 0) return '0';
+    return value == value.roundToDouble()
+        ? value.toStringAsFixed(0)
+        : value.toStringAsFixed(1);
   }
 
   Widget _buildLevelBadge(int level) => Container(
-    padding: const EdgeInsets.symmetric(
-      horizontal: TvSpacing.sm,
-      vertical: 2,
-    ),
+    padding: const EdgeInsets.symmetric(horizontal: TvSpacing.sm, vertical: 2),
     decoration: BoxDecoration(
       color: TvPalette.surfaceRaised,
       borderRadius: BorderRadius.circular(20),
@@ -255,6 +452,23 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
       'Lv$level',
       style: const TextStyle(
         color: TvPalette.primary,
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+
+  Widget _buildVipBadge() => Container(
+    padding: const EdgeInsets.symmetric(horizontal: TvSpacing.sm, vertical: 2),
+    decoration: BoxDecoration(
+      color: TvPalette.surfaceRaised,
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: TvPalette.secondary),
+    ),
+    child: Text(
+      _labels.vip,
+      style: const TextStyle(
+        color: TvPalette.secondary,
         fontSize: 13,
         fontWeight: FontWeight.w700,
       ),
@@ -287,6 +501,8 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
         },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
+          constraints: _minTarget,
+          alignment: Alignment.centerLeft,
           padding: const EdgeInsets.symmetric(
             horizontal: TvSpacing.sm,
             vertical: TvSpacing.sm,
@@ -342,6 +558,8 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
       focusNode: _signOutNode,
       onActivate: () => unawaited(_signOut()),
       child: Container(
+        constraints: _minTarget,
+        alignment: Alignment.centerLeft,
         padding: const EdgeInsets.symmetric(
           horizontal: TvSpacing.sm,
           vertical: TvSpacing.sm,
@@ -353,11 +571,7 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
         ),
         child: Row(
           children: <Widget>[
-            const Icon(
-              Icons.logout_rounded,
-              size: 22,
-              color: TvPalette.error,
-            ),
+            const Icon(Icons.logout_rounded, size: 22, color: TvPalette.error),
             const SizedBox(width: TvSpacing.sm),
             Expanded(
               child: Text(
@@ -642,15 +856,20 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
                   ),
                 ),
                 const SizedBox(height: TvSpacing.md),
-                Row(
+                // Wrap, not Row: the two min-width buttons can be a hair wider
+                // than a short panel, and a 0.1px row overflow turns into a
+                // visible debug stripe on the TV.
+                Wrap(
+                  spacing: TvSpacing.md,
+                  runSpacing: TvSpacing.sm,
                   children: <Widget>[
                     _buildPanelButton(
                       node: _refreshNode,
                       label: _labels.refresh,
-                      onActivate: () =>
-                          unawaited(ref.read(loginQrProvider.notifier).refresh()),
+                      onActivate: () => unawaited(
+                        ref.read(loginQrProvider.notifier).refresh(),
+                      ),
                     ),
-                    const SizedBox(width: TvSpacing.md),
                     _buildPanelButton(
                       node: _backNode,
                       label: _labels.back,
@@ -731,7 +950,11 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   }
 
   Widget _buildStatusLine(LoginQrState qrState) {
-    final (IconData icon, Color color, String message) = switch (qrState.status) {
+    final (
+      IconData icon,
+      Color color,
+      String message,
+    ) = switch (qrState.status) {
       LoginQrStatus.idle || LoginQrStatus.loading => (
         Icons.hourglass_top,
         TvPalette.onBackgroundMuted,
@@ -783,6 +1006,8 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     focusNode: node,
     onActivate: onActivate,
     child: Container(
+      constraints: _minTarget,
+      alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(
         horizontal: TvSpacing.md,
         vertical: TvSpacing.sm,
@@ -892,4 +1117,11 @@ class _AccountLabels {
   String get refresh => zh ? '刷新二维码' : 'Refresh QR code';
   String get back => zh ? '返回' : 'Back';
   String get signOut => zh ? '退出登录' : 'Sign out';
+  String get tapToLogin => zh ? '点击登录' : 'Sign in';
+  String get following => zh ? '关注' : 'Following';
+  String get follower => zh ? '粉丝' : 'Fans';
+  String get experience => zh ? '经验' : 'Experience';
+  String get coins => zh ? '硬币' : 'Coins';
+  String get vip => zh ? '大会员' : 'VIP';
+  String get refreshStats => zh ? '刷新' : 'Refresh';
 }

@@ -11,6 +11,7 @@ part 'video_detail_data.g.dart';
 @freezed
 abstract class VideoDetailData with _$VideoDetailData {
   const factory VideoDetailData({
+    @Default(0) int aid,
     @Default('') String bvid,
     @Default('') String title,
     @Default('') String pic,

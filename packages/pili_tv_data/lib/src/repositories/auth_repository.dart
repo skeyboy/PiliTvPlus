@@ -10,6 +10,8 @@ import '../models/login_qr_data.dart';
 import '../models/login_qr_response.dart';
 import '../models/nav_data.dart';
 import '../models/nav_response.dart';
+import '../models/nav_stat.dart';
+import '../models/nav_stat_response.dart';
 
 /// Outcome of one QR login poll.
 enum LoginPollStatus {
@@ -44,6 +46,10 @@ abstract class AuthRepository {
 
   /// Loads the persisted session and refreshes the profile when online.
   Future<AuthSession> restore();
+
+  /// Following / follower / dynamic counters, or `null` when signed out or
+  /// when the counter endpoint fails (never throws).
+  Future<NavStat?> loadStat();
 
   /// Creates a fresh QR handshake, or `null` when the endpoint refuses.
   Future<LoginQrData?> createLoginQr();
@@ -84,6 +90,22 @@ class AuthRepositoryImpl implements AuthRepository {
       await _store.write(refreshed);
     }
     return _session;
+  }
+
+  @override
+  Future<NavStat?> loadStat() async {
+    if (!_session.isLogin) {
+      return null;
+    }
+    try {
+      final NavStatResponse response = await _api.navStat();
+      if (response.code != 0) {
+        return null;
+      }
+      return response.data;
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
@@ -162,10 +184,11 @@ class AuthRepositoryImpl implements AuthRepository {
         isLogin: true,
         mid: data.mid == 0 ? session.mid : data.mid,
         uname: data.uname,
-        face: data.face.trim().isEmpty
-            ? session.face
-            : _secureUrl(data.face),
+        face: data.face.trim().isEmpty ? session.face : _secureUrl(data.face),
         level: data.level,
+        experience: data.experience,
+        money: data.money,
+        vipStatus: data.vipStatus,
       );
     } catch (_) {
       return null;

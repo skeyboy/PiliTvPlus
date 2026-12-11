@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Release builds do not inherit the debug-only INTERNET permission, and
-         the player needs WAKE_LOCK so ExoPlayer can hold the screen awake. -->
+         the player needs WAKE_LOCK so it can hold the screen awake. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />

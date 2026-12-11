@@ -10,17 +10,66 @@
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 
-import 'package:auto_route/auto_route.dart' as _i2;
-import 'package:flutter/widgets.dart' as _i3;
-import 'package:pili_tv_detail/src/tv_detail_page.dart' as _i1;
+import 'package:auto_route/auto_route.dart' as _i3;
+import 'package:flutter/widgets.dart' as _i4;
+import 'package:pili_tv_detail/src/tv_detail_page.dart' as _i2;
+import 'package:pili_tv_detail/src/tv_detail_sections.dart' as _i1;
 
 /// generated route for
-/// [_i1.TvDetailPage]
-class TvDetailRoute extends _i2.PageRouteInfo<TvDetailRouteArgs> {
+/// [_i1.TvDetailEpisodesPage]
+class TvDetailEpisodesRoute extends _i3.PageRouteInfo<void> {
+  const TvDetailEpisodesRoute({List<_i3.PageRouteInfo>? children})
+    : super(TvDetailEpisodesRoute.name, initialChildren: children);
+
+  static const String name = 'TvDetailEpisodesRoute';
+
+  static _i3.PageInfo page = _i3.PageInfo(
+    name,
+    builder: (data) {
+      return const _i1.TvDetailEpisodesPage();
+    },
+  );
+}
+
+/// generated route for
+/// [_i1.TvDetailFullscreenPage]
+class TvDetailFullscreenRoute extends _i3.PageRouteInfo<void> {
+  const TvDetailFullscreenRoute({List<_i3.PageRouteInfo>? children})
+    : super(TvDetailFullscreenRoute.name, initialChildren: children);
+
+  static const String name = 'TvDetailFullscreenRoute';
+
+  static _i3.PageInfo page = _i3.PageInfo(
+    name,
+    builder: (data) {
+      return const _i1.TvDetailFullscreenPage();
+    },
+  );
+}
+
+/// generated route for
+/// [_i1.TvDetailOverviewPage]
+class TvDetailOverviewRoute extends _i3.PageRouteInfo<void> {
+  const TvDetailOverviewRoute({List<_i3.PageRouteInfo>? children})
+    : super(TvDetailOverviewRoute.name, initialChildren: children);
+
+  static const String name = 'TvDetailOverviewRoute';
+
+  static _i3.PageInfo page = _i3.PageInfo(
+    name,
+    builder: (data) {
+      return const _i1.TvDetailOverviewPage();
+    },
+  );
+}
+
+/// generated route for
+/// [_i2.TvDetailPage]
+class TvDetailRoute extends _i3.PageRouteInfo<TvDetailRouteArgs> {
   TvDetailRoute({
-    _i3.Key? key,
+    _i4.Key? key,
     required String bvid,
-    List<_i2.PageRouteInfo>? children,
+    List<_i3.PageRouteInfo>? children,
   }) : super(
          TvDetailRoute.name,
          args: TvDetailRouteArgs(key: key, bvid: bvid),
@@ -30,14 +79,14 @@ class TvDetailRoute extends _i2.PageRouteInfo<TvDetailRouteArgs> {
 
   static const String name = 'TvDetailRoute';
 
-  static _i2.PageInfo page = _i2.PageInfo(
+  static _i3.PageInfo page = _i3.PageInfo(
     name,
     builder: (data) {
       final pathParams = data.inheritedPathParams;
       final args = data.argsAs<TvDetailRouteArgs>(
         orElse: () => TvDetailRouteArgs(bvid: pathParams.getString('bvid')),
       );
-      return _i1.TvDetailPage(key: args.key, bvid: args.bvid);
+      return _i2.TvDetailPage(key: args.key, bvid: args.bvid);
     },
   );
 }
@@ -45,7 +94,7 @@ class TvDetailRoute extends _i2.PageRouteInfo<TvDetailRouteArgs> {
 class TvDetailRouteArgs {
   const TvDetailRouteArgs({this.key, required this.bvid});
 
-  final _i3.Key? key;
+  final _i4.Key? key;
 
   final String bvid;
 
@@ -63,4 +112,20 @@ class TvDetailRouteArgs {
 
   @override
   int get hashCode => key.hashCode ^ bvid.hashCode;
+}
+
+/// generated route for
+/// [_i1.TvDetailRelatedPage]
+class TvDetailRelatedRoute extends _i3.PageRouteInfo<void> {
+  const TvDetailRelatedRoute({List<_i3.PageRouteInfo>? children})
+    : super(TvDetailRelatedRoute.name, initialChildren: children);
+
+  static const String name = 'TvDetailRelatedRoute';
+
+  static _i3.PageInfo page = _i3.PageInfo(
+    name,
+    builder: (data) {
+      return const _i1.TvDetailRelatedPage();
+    },
+  );
 }

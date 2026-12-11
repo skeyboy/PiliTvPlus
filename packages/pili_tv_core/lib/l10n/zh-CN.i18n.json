@@ -59,5 +59,13 @@
   "placeholder": {
     "title": "敬请期待",
     "description": "该模块为后续功能预留。"
+  },
+  "comments": {
+    "title": "评论",
+    "empty": "暂无评论",
+    "justNow": "刚刚",
+    "minutesAgo": "$count 分钟前",
+    "hoursAgo": "$count 小时前",
+    "daysAgo": "$count 天前"
   }
 }
