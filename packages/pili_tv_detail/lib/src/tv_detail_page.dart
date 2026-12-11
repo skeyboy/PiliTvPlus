@@ -26,7 +26,8 @@ class TvDetailPage extends ConsumerStatefulWidget {
   ConsumerState<TvDetailPage> createState() => _TvDetailPageState();
 }
 
-class _TvDetailPageState extends ConsumerState<TvDetailPage> {
+class _TvDetailPageState extends ConsumerState<TvDetailPage>
+    with WidgetsBindingObserver {
   /// Four columns, the same card rail density used by the rest of the app.
   static const int _relatedColumns = 4;
 
@@ -57,7 +58,26 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage> {
   bool _fullscreen = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Leaving the foreground stops playback.
+  ///
+  /// ExoPlayer keeps decoding into its surface while the activity is paused,
+  /// so a home-button press used to leave audio playing (and the decoder
+  /// holding memory) behind the launcher. Resuming is deliberately manual:
+  /// re-opening the app should not blast audio from a page the user left.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) return;
+    _playback?.pause();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _backFocusNode.dispose();
     _playerFocusNode.dispose();
     _fullscreenFocusNode.dispose();

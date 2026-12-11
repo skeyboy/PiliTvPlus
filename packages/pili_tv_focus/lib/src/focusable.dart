@@ -15,6 +15,7 @@ class TvFocusable extends StatefulWidget {
     this.autofocus = false,
     this.focusNode,
     this.highlight = true,
+    this.revealOnFocus = true,
     this.onFocusChanged,
     super.key,
   });
@@ -24,6 +25,16 @@ class TvFocusable extends StatefulWidget {
   final bool autofocus;
   final FocusNode? focusNode;
   final bool highlight;
+
+  /// Scrolls this widget into view when it gains focus.
+  ///
+  /// On for anything living in a plain scroll view (sidebar rail, tab strip).
+  /// Off for cells inside [TvGrid], which scrolls the target into view *before*
+  /// focusing it; letting both run meant two animations fought over the same
+  /// viewport on every D-pad press — visible as a wobble, and two extra frames
+  /// of layout per key.
+  final bool revealOnFocus;
+
   final ValueChanged<bool>? onFocusChanged;
 
   @override
@@ -68,7 +79,7 @@ class _TvFocusableState extends State<TvFocusable> {
     widget.onFocusChanged?.call(focused);
     if (!mounted) return;
     setState(() {});
-    if (focused) {
+    if (focused && widget.revealOnFocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted || !_node.hasFocus) return;
         await Scrollable.ensureVisible(

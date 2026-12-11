@@ -14,3 +14,5 @@ dependencies:
   cached_network_image: ^4.1.1
   pili_tv_core:
     path: ../pili_tv_core
+  pili_tv_platform:
+    path: ../pili_tv_platform

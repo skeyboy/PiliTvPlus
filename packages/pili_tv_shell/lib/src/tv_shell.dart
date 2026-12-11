@@ -83,6 +83,17 @@ class TvShellState extends State<TvShell> {
   /// cannot recurse into itself.
   bool _claiming = false;
 
+  /// The route hosting this shell, cached because [_onFocusChanged] runs on
+  /// every focus change in the app — i.e. on every D-pad press — and
+  /// `ModalRoute.of` is an inherited lookup.
+  ModalRoute<Object?>? _hostRoute;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _hostRoute = ModalRoute.of(context);
+  }
+
   /// Re-claims the rail whenever focus parks on a bare scope.
   ///
   /// Building the content route installs a new modal scope and drops the
@@ -90,7 +101,7 @@ class TvShellState extends State<TvShell> {
   /// focused until the user presses a direction key.
   void _onFocusChanged() {
     if (!mounted || _claiming) return;
-    final ModalRoute<Object?>? route = ModalRoute.of(context);
+    final ModalRoute<Object?>? route = _hostRoute;
     if (route != null && !route.isCurrent) return;
     final FocusNode? focus = FocusManager.instance.primaryFocus;
     if (focus == null) {

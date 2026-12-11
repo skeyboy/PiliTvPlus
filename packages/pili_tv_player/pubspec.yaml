@@ -22,3 +22,7 @@ dependencies:
     path: ../pili_tv_focus
   pili_tv_ui:
     path: ../pili_tv_ui
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

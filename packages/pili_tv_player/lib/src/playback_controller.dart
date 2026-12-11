@@ -18,11 +18,56 @@ enum TvPlaybackStatus {
   failed,
 }
 
+/// Transport snapshot of one playback session.
+///
+/// Kept apart from [TvPlaybackStatus] on purpose: `video_player` republishes a
+/// value roughly twice a second while playing, and rebuilding a control bar
+/// (or, worse, the video surface) at that rate is pure waste. Widgets that only
+/// care about the timeline listen to this; widgets that care about *state*
+/// listen to the controller.
+@immutable
+class TvPlaybackProgress {
+  const TvPlaybackProgress({
+    this.position = Duration.zero,
+    this.duration = Duration.zero,
+    this.buffered = Duration.zero,
+  });
+
+  final Duration position;
+  final Duration duration;
+  final Duration buffered;
+
+  /// Played fraction, `0..1`; `0` until the duration is known.
+  double get fraction {
+    final int total = duration.inMilliseconds;
+    if (total <= 0) return 0;
+    return (position.inMilliseconds / total).clamp(0.0, 1.0);
+  }
+
+  bool get isComplete => duration > Duration.zero && position >= duration;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TvPlaybackProgress &&
+      other.position == position &&
+      other.duration == duration &&
+      other.buffered == buffered;
+
+  @override
+  int get hashCode => Object.hash(position, duration, buffered);
+}
+
 /// Owns a [VideoPlayerController] for one part of one video.
 ///
 /// The controller lives outside the widget tree so switching between the
 /// inline and the fullscreen presentation only re-parents the video texture
 /// instead of tearing the player down and restarting playback.
+///
+/// Two notification channels, deliberately:
+/// * [TvPlaybackController] itself (a [ChangeNotifier]) fires only when the
+///   *status* or the playing flag changes — a handful of times per session.
+/// * [transport] fires on every platform tick, and is the only thing the
+///   progress bar and the clock listen to.
 class TvPlaybackController extends ChangeNotifier {
   TvPlaybackController({required this.bvid, required this.cid});
 
@@ -37,9 +82,16 @@ class TvPlaybackController extends ChangeNotifier {
   final String bvid;
   final int cid;
 
+  /// Timeline of the current session; see the class comment.
+  final ValueNotifier<TvPlaybackProgress> transport =
+      ValueNotifier<TvPlaybackProgress>(const TvPlaybackProgress());
+
   VideoPlayerController? _video;
   TvPlaybackStatus _status = TvPlaybackStatus.idle;
   bool _disposed = false;
+
+  /// Last playing flag seen, so [notifyListeners] only runs on real changes.
+  bool _lastPlaying = false;
 
   VideoPlayerController? get video => _video;
 
@@ -49,15 +101,11 @@ class TvPlaybackController extends ChangeNotifier {
 
   bool get isPlaying => _video?.value.isPlaying ?? false;
 
-  Duration get position => _video?.value.position ?? Duration.zero;
+  Duration get position => transport.value.position;
 
-  Duration get duration => _video?.value.duration ?? Duration.zero;
+  Duration get duration => transport.value.duration;
 
-  double get progress {
-    final int total = duration.inMilliseconds;
-    if (total <= 0) return 0;
-    return (position.inMilliseconds / total).clamp(0.0, 1.0);
-  }
+  double get progress => transport.value.fraction;
 
   /// Resolves the stream and starts playing. Safe to call more than once.
   Future<void> load() async {
@@ -93,6 +141,8 @@ class TvPlaybackController extends ChangeNotifier {
         }
         _video = next..addListener(_onVideoChanged);
         _status = TvPlaybackStatus.ready;
+        _lastPlaying = next.value.isPlaying;
+        _syncTransport(next.value);
         await next.play();
         _notify();
         return;
@@ -120,7 +170,8 @@ class TvPlaybackController extends ChangeNotifier {
     }
   }
 
-  /// Pauses without toggling, used when the page is covered by another route.
+  /// Pauses without toggling, used when the page is covered by another route
+  /// or the app leaves the foreground.
   void pause() {
     final VideoPlayerController? current = _video;
     if (current == null) return;
@@ -142,6 +193,8 @@ class TvPlaybackController extends ChangeNotifier {
   Future<void> retry() async {
     final VideoPlayerController? current = _video;
     _video = null;
+    _lastPlaying = false;
+    _setTransport(const TvPlaybackProgress());
     if (current != null) {
       current.removeListener(_onVideoChanged);
       await current.dispose();
@@ -154,10 +207,40 @@ class TvPlaybackController extends ChangeNotifier {
   void _onVideoChanged() {
     final VideoPlayerController? current = _video;
     if (current == null) return;
-    if (current.value.hasError && _status != TvPlaybackStatus.failed) {
+    final VideoPlayerValue value = current.value;
+
+    _syncTransport(value);
+
+    bool stateChanged = false;
+    if (value.hasError && _status != TvPlaybackStatus.failed) {
       _status = TvPlaybackStatus.failed;
+      stateChanged = true;
     }
-    _notify();
+    if (value.isPlaying != _lastPlaying) {
+      _lastPlaying = value.isPlaying;
+      stateChanged = true;
+    }
+    // Buffering is intentionally not part of this: it flaps on a weak Wi-Fi
+    // link and would rebuild the whole control bar each time.
+    if (stateChanged) _notify();
+  }
+
+  void _syncTransport(VideoPlayerValue value) {
+    _setTransport(
+      TvPlaybackProgress(
+        position: value.position,
+        duration: value.duration,
+        buffered: value.buffered.isEmpty ? Duration.zero : value.buffered.last.end,
+      ),
+    );
+  }
+
+  void _setTransport(TvPlaybackProgress next) {
+    if (_disposed) return;
+    // ValueNotifier already skips equal values; the explicit check keeps the
+    // allocation out of the 2 Hz path as well.
+    if (transport.value == next) return;
+    transport.value = next;
   }
 
   void _notify() {
@@ -174,6 +257,7 @@ class TvPlaybackController extends ChangeNotifier {
       current.removeListener(_onVideoChanged);
       current.dispose();
     }
+    transport.dispose();
     super.dispose();
   }
 }

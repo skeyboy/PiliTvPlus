@@ -223,6 +223,9 @@ class _TvGridState<T> extends State<TvGrid<T>> {
             child: TvFocusable(
               key: ValueKey<int>(index),
               focusNode: _node(index),
+              // TvGrid scrolls the target into view before requesting focus;
+              // a second `ensureVisible` here fights that animation.
+              revealOnFocus: false,
               onActivate: () => widget.onItemActivate?.call(index),
               onFocusChanged: (focused) {
                 if (focused) {

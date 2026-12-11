@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pili_tv_core/pili_tv_core.dart';
 import 'package:pili_tv_data/pili_tv_data.dart';
+import 'package:pili_tv_platform/pili_tv_platform.dart';
 
 import 'app.dart';
 
@@ -11,8 +13,20 @@ Future<void> main() async {
   // slang: device locale with typed fallback to English.
   LocaleSettings.useDeviceLocale();
 
-  // get_it + injectable: register Dio, Retrofit client and repositories.
-  await configureDataDependencies();
+  // Two independent, sub-millisecond start-up steps, run together:
+  //
+  // * The device probe has to land *before* the first cover is requested —
+  //   it sets the global ImageCache budget, and shrinking it later would mean
+  //   evicting images that were just decoded. It is bounded by its own
+  //   timeout, so a host that never answers cannot hold the first frame.
+  // * get_it + injectable registration: Dio, Retrofit client, repositories.
+  await Future.wait<void>(<Future<void>>[
+    TvPlatform.initialize(),
+    configureDataDependencies(),
+  ]);
+
+  // Frame-budget logging for debug/profile only; a no-op in release.
+  if (!kReleaseMode) TvPerfMonitor.start();
 
   runApp(
     TranslationProvider(

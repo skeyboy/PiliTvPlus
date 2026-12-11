@@ -22,7 +22,19 @@ abstract final class TvSpacing {
 }
 
 abstract final class AppTheme {
-  static ThemeData tv() {
+  /// The one theme instance for the whole app.
+  ///
+  /// Building a [ThemeData] is not free: it resolves a colour scheme and
+  /// copies the full typography. More importantly, `Theme` compares its data
+  /// on every rebuild, so handing it a fresh instance from inside `build`
+  /// (the shell used to do exactly that) made every sidebar focus move pay for
+  /// the construction *and* a deep equality pass over the result. Caching it
+  /// makes both costs one-time.
+  static final ThemeData _tv = _buildTv();
+
+  static ThemeData tv() => _tv;
+
+  static ThemeData _buildTv() {
     final base = ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,

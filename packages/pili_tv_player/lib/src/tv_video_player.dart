@@ -12,6 +12,12 @@ import 'player_labels.dart';
 /// The same widget renders both the inline and the fullscreen presentation;
 /// only the corner radius and the fullscreen action differ, so the platform
 /// texture is never rebuilt when the presentation changes.
+///
+/// Rebuild scopes matter here: the outer [AnimatedBuilder] listens to the
+/// controller, which now only fires on status / playing-flag changes. The
+/// timeline (bar + clock) listens to [TvPlaybackController.transport], and the
+/// surface sits inside its own [RepaintBoundary] so a moving progress bar
+/// cannot dirty the video layer.
 class TvVideoPlayer extends StatelessWidget {
   const TvVideoPlayer({
     required this.controller,
@@ -48,7 +54,7 @@ class TvVideoPlayer extends StatelessWidget {
             return Stack(
               fit: StackFit.expand,
               children: <Widget>[
-                _buildSurface(),
+                RepaintBoundary(child: _buildSurface()),
                 if (controller.status == TvPlaybackStatus.loading)
                   _buildLoading(),
                 if (controller.status == TvPlaybackStatus.failed)
@@ -181,16 +187,37 @@ class TvVideoPlayer extends StatelessWidget {
                     controller.seekBy(const Duration(seconds: 10)),
               ),
               const SizedBox(width: TvSpacing.md),
-              Expanded(child: _ProgressBar(value: controller.progress)),
-              const SizedBox(width: TvSpacing.md),
-              Text(
-                '${_formatTime(controller.position)} / '
-                '${_formatTime(controller.duration)}',
-                style: const TextStyle(
-                  color: TvPalette.onBackground,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+              // Timeline only: the platform republishes a position roughly
+              // twice a second, and neither the video surface nor the action
+              // buttons should rebuild for it.
+              Expanded(
+                child: ValueListenableBuilder<TvPlaybackProgress>(
+                  valueListenable: controller.transport,
+                  builder:
+                      (
+                        BuildContext context,
+                        TvPlaybackProgress transport,
+                        Widget? _,
+                      ) => Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: _ProgressBar(value: transport.fraction),
+                          ),
+                          const SizedBox(width: TvSpacing.md),
+                          Text(
+                            '${_formatTime(transport.position)} / '
+                            '${_formatTime(transport.duration)}',
+                            style: const TextStyle(
+                              color: TvPalette.onBackground,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: <FontFeature>[
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                 ),
               ),
               if (onToggleFullscreen != null) ...<Widget>[

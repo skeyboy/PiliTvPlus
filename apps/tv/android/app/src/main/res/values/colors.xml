@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches TvPalette.background so the window behind Flutter never flashes
+         a different colour during start-up or a resize. -->
+    <color name="tv_background">#FF0B0D14</color>
+</resources>
