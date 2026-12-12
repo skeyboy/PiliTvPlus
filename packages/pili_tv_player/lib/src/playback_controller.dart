@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:pili_tv_core/pili_tv_core.dart' show getIt;
-import 'package:pili_tv_data/pili_tv_data.dart';
 import 'package:pili_tv_platform/pili_tv_platform.dart';
+
+import 'stream_source.dart';
 
 /// Lifecycle state of one playback session.
 enum TvPlaybackStatus {
@@ -68,6 +68,10 @@ class TvPlaybackProgress {
 /// inline and the fullscreen presentation only re-parents the same texture
 /// instead of tearing mpv down and restarting playback.
 ///
+/// It also owns no network: the stream is resolved by [resolveStream], which
+/// the host injects. The player package therefore depends on no data or API
+/// layer, and a session can be driven from a test with a plain function.
+///
 /// Two notification channels, deliberately:
 /// * [TvPlaybackController] itself (a [ChangeNotifier]) fires only when the
 ///   *status* or the playing flag changes — a handful of times per session.
@@ -82,6 +86,7 @@ class TvPlaybackController extends ChangeNotifier {
   TvPlaybackController({
     required this.bvid,
     required this.cid,
+    required this.resolveStream,
     this.startAt = Duration.zero,
   }) {
     _player = Player(
@@ -95,8 +100,13 @@ class TvPlaybackController extends ChangeNotifier {
     _videoController = VideoController(
       _player,
       configuration: const VideoControllerConfiguration(
-        // Android decoder -> GPU path; falls back to software if the codec is
-        // unsupported, which is what a TV box expects for odd payloads.
+        // Android decoder -> GPU path. `enableHardwareAcceleration` is what
+        // sends mpv `hwdec=auto-safe` (and forces `hwdec=no` on an emulator,
+        // which is why the value is not hardcoded here): `auto-safe` keeps the
+        // whitelisted decoders *and* falls back to software for a codec the
+        // box cannot do, so a single odd payload never kills playback. The
+        // only thing it does not cover is a hw decoder that reports success
+        // and then stalls — see the software retry in [_runLoad].
         enableHardwareAcceleration: true,
       ),
     );
@@ -121,6 +131,10 @@ class TvPlaybackController extends ChangeNotifier {
 
   final String bvid;
   final int cid;
+
+  /// Resolves the stream to play. Injected by the host so this package never
+  /// reaches into the data layer; see [TvStreamResolver].
+  final TvStreamResolver resolveStream;
 
   /// Where playback starts. Used when the detail page switches back to a video
   /// the user had already watched part of.
@@ -150,6 +164,18 @@ class TvPlaybackController extends ChangeNotifier {
   /// control bar can show *play* again and resuming restarts from zero.
   bool _completed = false;
 
+  /// Whether a decoder error was seen during this session.
+  ///
+  /// Set by the error stream (see [looksLikeDecoderFailure]) and consumed by
+  /// [load] to decide whether a failed open deserves a software retry.
+  bool _decoderError = false;
+
+  /// Whether the session has already spent its single software retry.
+  ///
+  /// Device-level, not attempt-level: once a box has failed to decode in
+  /// hardware, every later attempt in this session stays in software.
+  bool _decoderFallbackTried = false;
+
   /// Passed to [Video]; owns the texture this controller feeds.
   VideoController get videoController => _videoController;
 
@@ -157,8 +183,8 @@ class TvPlaybackController extends ChangeNotifier {
 
   bool get isReady => _status == TvPlaybackStatus.ready;
 
-  bool get isPlaying => _status == TvPlaybackStatus.ready && !_completed &&
-      _player.state.playing;
+  bool get isPlaying =>
+      _status == TvPlaybackStatus.ready && !_completed && _player.state.playing;
 
   Duration get position => transport.value.position;
 
@@ -169,24 +195,40 @@ class TvPlaybackController extends ChangeNotifier {
   /// Resolves the stream and starts playing. Safe to call more than once.
   Future<void> load() async {
     if (_disposed || _status == TvPlaybackStatus.loading) return;
+    await _runLoad();
+  }
+
+  /// One attempt: resolve, then open candidates until one produces a frame.
+  ///
+  /// Split out from [load] because the software fallback has to run a *second*
+  /// pass, and re-entering through [load] would be blocked by its own
+  /// "already loading" guard.
+  Future<void> _runLoad() async {
     _status = TvPlaybackStatus.loading;
     _completed = false;
+    _decoderError = false;
     _notify();
 
-    final VideoPlayInfo info = await getIt<PiliRepository>().loadPlayInfo(
-      bvid: bvid,
-      cid: cid,
-    );
+    TvStreamSource source;
+    try {
+      source = await resolveStream(bvid: bvid, cid: cid);
+    } catch (_) {
+      // A resolver that throws (offline, 412, expired cookie) is a failure of
+      // this session, not of the app: surface it as the retry overlay instead
+      // of an unhandled async error.
+      if (_disposed) return;
+      _fail();
+      return;
+    }
     if (_disposed) return;
-    if (info.url.isEmpty) {
+    if (source.isEmpty) {
       _fail();
       return;
     }
 
     // The primary CDN and its mirrors are not equivalent: a single host can
     // answer 403 for a valid signature, so every candidate is attempted.
-    final List<String> candidates = <String>[info.url, ...info.backupUrls];
-    for (final String url in candidates) {
+    for (final String url in source.candidates) {
       final bool opened = await _openCandidate(url);
       if (_disposed) return;
       if (!opened) {
@@ -210,7 +252,62 @@ class TvPlaybackController extends ChangeNotifier {
       return;
     }
 
+    // Nothing played. If mpv blamed the decoder rather than the network, try
+    // the same stream once in software before showing the retry overlay: a hw
+    // decoder that reports success and then stalls is the single most common
+    // way cheap TV silicon fails, and `auto-safe` cannot detect it.
+    if (_decoderError && !_decoderFallbackTried) {
+      _decoderFallbackTried = true;
+      _decoderError = false;
+      if (kDebugMode) {
+        debugPrint('[pili_tv] hardware decode failed, retrying in software');
+      }
+      await _setHwdec('no');
+      if (_disposed) return;
+      _status = TvPlaybackStatus.idle;
+      await _runLoad();
+      return;
+    }
+
     _fail();
+  }
+
+  /// Lowers (never raises) mpv's `hwdec` for the rest of the session.
+  ///
+  /// Runtime-changeable, so it takes effect on the next `open` without
+  /// rebuilding the [VideoController] and its texture. A backend that rejects
+  /// the property leaves playback to fail normally rather than throwing here.
+  Future<void> _setHwdec(String mode) async {
+    final PlatformPlayer? platform = _player.platform;
+    if (platform is! NativePlayer) return;
+    try {
+      await platform.setProperty('hwdec', mode);
+    } catch (_) {
+      // Nothing to do: the retry will simply fail again and _fail() runs.
+    }
+  }
+
+  /// Whether an mpv error message blames the decoder instead of the network.
+  ///
+  /// mpv only forwards error-level logs here, so this is a narrowing on top of
+  /// "something went wrong", matching the shapes an Android hw decoder
+  /// produces (MediaCodec setup, ffmpeg hwaccel init) and deliberately not
+  /// matching the CDN failures (403/404, connection reset) that a software
+  /// retry cannot fix.
+  @visibleForTesting
+  static bool looksLikeDecoderFailure(String message) {
+    final String text = message.toLowerCase();
+    const List<String> signatures = <String>[
+      'hwdec',
+      'hwaccel',
+      'hardware decoder',
+      'hardware acceleration',
+      'mediacodec',
+      'could not open codec',
+      'failed to initialize a decoder',
+      'no video decoder',
+    ];
+    return signatures.any(text.contains);
   }
 
   void togglePlay() {
@@ -357,8 +454,14 @@ class TvPlaybackController extends ChangeNotifier {
       // Only a *loading* failure is a real failure: once ready, mpv retries
       // network reads internally and emits transient errors that would
       // otherwise flash the retry overlay over playable video.
-      _player.stream.error.listen((String _) {
-        if (_status == TvPlaybackStatus.loading) _fail();
+      _player.stream.error.listen((String message) {
+        if (looksLikeDecoderFailure(message)) _decoderError = true;
+        if (_status != TvPlaybackStatus.loading) return;
+        // A decoder error while a software retry is still available is not
+        // final: [_runLoad] owns the decision, so the overlay never flashes
+        // between the hw attempt and the sw one.
+        if (_decoderError && !_decoderFallbackTried) return;
+        _fail();
       }),
     ]);
   }

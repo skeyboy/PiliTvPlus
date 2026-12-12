@@ -22,8 +22,6 @@ dependencies:
 
   pili_tv_core:
     path: ../pili_tv_core
-  pili_tv_data:
-    path: ../pili_tv_data
   pili_tv_focus:
     path: ../pili_tv_focus
   pili_tv_platform:

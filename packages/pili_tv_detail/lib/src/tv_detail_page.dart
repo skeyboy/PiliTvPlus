@@ -870,6 +870,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     final TvPlaybackController next = TvPlaybackController(
       bvid: model.bvid,
       cid: model.cid,
+      resolveStream: _resolveStream,
       startAt: _resumeAt[model.bvid] ?? Duration.zero,
     );
     _playback = next;
@@ -884,6 +885,22 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
       // autofocuses the player), so the retry pill lights up on its own — no
       // need to steal focus back from the right-hand panel.
     });
+  }
+
+  /// Resolves a playable stream for the player's [TvStreamResolver] port.
+  ///
+  /// This is the seam that keeps `pili_tv_player` free of `pili_tv_data`: the
+  /// page owns the session, so the page is what knows how to ask the API, and
+  /// the player only ever sees a URL and its mirrors.
+  Future<TvStreamSource> _resolveStream({
+    required String bvid,
+    required int cid,
+  }) async {
+    final VideoPlayInfo info = await getIt<PiliRepository>().loadPlayInfo(
+      bvid: bvid,
+      cid: cid,
+    );
+    return TvStreamSource(url: info.url, mirrors: info.backupUrls);
   }
 
   void _openRelated(VideoCardModel video) {
