@@ -9,6 +9,13 @@ class TvChoiceRailController {
   _TvChoiceRailState? _state;
   bool get isAttached => _state != null;
   void focusSelected() => _state?.focusSelected();
+
+  /// Whether the remote currently sits on one of the rail's labels.
+  ///
+  /// The page reads this to decide what Back means: from the content below,
+  /// Back returns the remote to the rail; from the rail itself it has to fall
+  /// through to the router.
+  bool get hasFocus => _state?._hasFocus ?? false;
 }
 
 /// A horizontally scrolling row of choices that stay mounted.
@@ -58,6 +65,9 @@ class _TvChoiceRailState extends State<TvChoiceRail> {
     index,
     () => FocusNode(debugLabel: 'TvChoiceRail-$index'),
   );
+
+  /// True while any label owns the remote.
+  bool get _hasFocus => _nodes.values.any((FocusNode node) => node.hasFocus);
 
   @override
   void initState() {

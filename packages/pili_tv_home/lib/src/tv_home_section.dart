@@ -45,47 +45,60 @@ class _TvHomeSectionState extends ConsumerState<TvHomeSection> {
   ];
 
   @override
-  Widget build(BuildContext context) {
-    return TvHomeRailScope(
-      controller: _railController,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          TvSpacing.md,
-          TvSpacing.sm,
-          TvSpacing.md,
-          0,
-        ),
-        child: AutoTabsRouter(
-          // The tab list is fixed and tiny; declaring it here keeps the rail
-          // and its destinations in the exact same order.
-          routes: const <PageRouteInfo>[
-            TvHomeRecommendRoute(),
-            TvHomePopularRoute(),
-            TvHomeRankingRoute(),
-            TvHomeBangumiRoute(),
+  Widget build(BuildContext context) => TvBackScope(
+    onBack: _handleBack,
+    child: TvHomeRailScope(controller: _railController, child: _buildTabs()),
+  );
+
+  /// The rail and the routed feed it controls.
+  Widget _buildTabs() => Padding(
+    padding: const EdgeInsets.fromLTRB(
+      TvSpacing.md,
+      TvSpacing.sm,
+      TvSpacing.md,
+      0,
+    ),
+    child: AutoTabsRouter(
+      // The tab list is fixed and tiny; declaring it here keeps the rail
+      // and its destinations in the exact same order.
+      routes: const <PageRouteInfo>[
+        TvHomeRecommendRoute(),
+        TvHomePopularRoute(),
+        TvHomeRankingRoute(),
+        TvHomeBangumiRoute(),
+      ],
+      lazyLoad: true,
+      duration: Duration.zero,
+      builder: (BuildContext context, Widget child) {
+        final TabsRouter tabs = AutoTabsRouter.of(context, watch: true);
+        final int index = tabs.activeIndex.clamp(0, _tabs.length - 1);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            TvChoiceRail(
+              labels: _tabLabels(),
+              selectedIndex: index,
+              controller: _railController,
+              onChanged: tabs.setActiveIndex,
+            ),
+            const SizedBox(height: TvSpacing.xs),
+            Expanded(child: child),
           ],
-          lazyLoad: true,
-          duration: Duration.zero,
-          builder: (BuildContext context, Widget child) {
-            final TabsRouter tabs = AutoTabsRouter.of(context, watch: true);
-            final int index = tabs.activeIndex.clamp(0, _tabs.length - 1);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                TvChoiceRail(
-                  labels: _tabLabels(),
-                  selectedIndex: index,
-                  controller: _railController,
-                  onChanged: tabs.setActiveIndex,
-                ),
-                const SizedBox(height: TvSpacing.xs),
-                Expanded(child: child),
-              ],
-            );
-          },
-        ),
-      ),
-    );
+        );
+      },
+    ),
+  );
+
+  /// Back on a card parks the remote on the tab rail instead of dropping out
+  /// of the section, which is what the user aimed at when they entered it.
+  ///
+  /// From the rail itself this returns false so the event keeps travelling to
+  /// the router/shell, exactly as before.
+  bool _handleBack() {
+    if (_railController.hasFocus) return false;
+    if (!_railController.isAttached) return false;
+    _railController.focusSelected();
+    return true;
   }
 }
 
@@ -306,21 +319,23 @@ class _TvHomeFeedPageState extends ConsumerState<TvHomeFeedPage> {
 
   Widget _buildGrid(List<VideoCardModel> videos) => ValueListenableBuilder<int>(
     valueListenable: TvLayoutSettings.gridColumns,
-    builder: (BuildContext context, int columns, Widget? _) => TvGrid<VideoCardModel>(
-      items: videos,
-      crossAxisCount: columns,
-      spacing: TvLayoutSettings.spacingFor(columns),
-      childAspectRatio: TvLayoutSettings.aspectRatioFor(columns),
-      onItemFocused: (int index) => _onItemFocused(index, videos),
-      onExitUp: () => TvHomeRailScope.of(context).controller.focusSelected(),
-      onItemActivate: (int index) => _activate(videos[index]),
-      itemBuilder:
-          (BuildContext context, VideoCardModel video, int index) =>
-              TvVideoCard(
-                data: _cardData(video),
-                onTap: () => _activate(video),
-              ),
-    ),
+    builder: (BuildContext context, int columns, Widget? _) =>
+        TvGrid<VideoCardModel>(
+          items: videos,
+          crossAxisCount: columns,
+          spacing: TvLayoutSettings.spacingFor(columns),
+          childAspectRatio: TvLayoutSettings.aspectRatioFor(columns),
+          onItemFocused: (int index) => _onItemFocused(index, videos),
+          onExitUp: () =>
+              TvHomeRailScope.of(context).controller.focusSelected(),
+          onItemActivate: (int index) => _activate(videos[index]),
+          itemBuilder:
+              (BuildContext context, VideoCardModel video, int index) =>
+                  TvVideoCard(
+                    data: _cardData(video),
+                    onTap: () => _activate(video),
+                  ),
+        ),
   );
 
   TvVideoCardData _cardData(VideoCardModel video) {
@@ -346,9 +361,9 @@ class _TvHomeFeedPageState extends ConsumerState<TvHomeFeedPage> {
     // paints it full-screen, sidebar included.
     // Row maths must follow the live density, not the compile-time default.
     final int columns = TvLayoutSettings.gridColumns.value;
-    TvBackdropScope.maybeOf(context)?.show(
-      index ~/ columns < _backdropRows ? videos[index].coverUrl : null,
-    );
+    TvBackdropScope.maybeOf(
+      context,
+    )?.show(index ~/ columns < _backdropRows ? videos[index].coverUrl : null);
   }
 
   void _activate(VideoCardModel video) {

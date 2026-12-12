@@ -66,6 +66,18 @@ class TvShell extends StatefulWidget {
 class TvShellState extends State<TvShell> {
   static const double _sidebarWidth = 128;
 
+  /// Room the rail items keep inside the scroll viewport for their focus rim.
+  ///
+  /// [TvFocusable] paints the rim *outside* the item box and scales the item
+  /// up while focused, so an item flush against the viewport edge gets its
+  /// rim clipped on the left and right (and the first item's on top) — the
+  /// highlight then reads as a border that is cut off by the screen edge.
+  /// 4 px covers a 1 px rim plus the 1.03 scale of a ~116 px wide item.
+  static const EdgeInsets _railInset = EdgeInsets.symmetric(
+    horizontal: 4,
+    vertical: 2,
+  );
+
   /// Owns the full-screen cover painted behind both panes.
   final TvBackdropController _backdrop = TvBackdropController();
   final FocusNode _searchFocusNode = FocusNode(debugLabel: 'TvShell-search');
@@ -178,8 +190,9 @@ class TvShellState extends State<TvShell> {
   void focusSidebar([int? index]) {
     if (!mounted) return;
     final int target = index ?? widget.selectedIndex;
-    final FocusNode? node =
-        (target >= 0 && target < _navNodes.length) ? _navNodes[target] : null;
+    final FocusNode? node = (target >= 0 && target < _navNodes.length)
+        ? _navNodes[target]
+        : null;
     // Claim now: the request itself schedules the frame the retry needs, and
     // leaving this to the post-frame callback alone is what used to strand the
     // remote on an idle content pane.
@@ -326,7 +339,7 @@ class TvShellState extends State<TvShell> {
               const SizedBox(height: TvSpacing.sm),
               Expanded(
                 child: SingleChildScrollView(
-                  padding: EdgeInsets.zero,
+                  padding: _railInset,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
@@ -473,6 +486,10 @@ class TvShellState extends State<TvShell> {
     }
     return TvPaneBoundary(
       onExitLeft: focusSidebar,
+      // The sidebar is the content pane's only neighbour, so its right edge
+      // also maps back to it: a grid's last column has nowhere else to go, and
+      // "keep pressing right" is how a TV user gets back to the nav rail.
+      onExitRight: focusSidebar,
       child: FocusScope(
         node: _contentScope,
         child: Builder(

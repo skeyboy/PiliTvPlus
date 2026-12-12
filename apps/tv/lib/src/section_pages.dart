@@ -20,22 +20,8 @@ class TvCategoryFeedPage extends ConsumerWidget {
   final int rid;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final List<CategorySection> sections = dedupeCategorySections(
-      ref.watch(categorySectionsProvider).value ?? const <CategorySection>[],
-    );
-    String? onlineName;
-    for (final CategorySection section in sections) {
-      if (section.rid == rid && section.name.trim().isNotEmpty) {
-        onlineName = section.name;
-        break;
-      }
-    }
-    return TvCategorySection(
-      rid: rid,
-      title: categoryLabel(Translations.of(context), rid, name: onlineName),
-    );
-  }
+  Widget build(BuildContext context, WidgetRef ref) =>
+      TvCategorySection(rid: rid);
 }
 
 /// Account centre.

@@ -8,10 +8,16 @@ import 'pane_boundary.dart';
 
 /// A focus grid whose stable IDs are item indices.
 ///
-/// Left / right walk continuously across row boundaries. Before focusing an
-/// off-screen cell the grid scrolls it into view and waits for the frame, so a
-/// requested focus is never invisible. Index-keyed nodes survive data swaps;
-/// if the focused index disappears, focus moves to the new last cell.
+/// A row is a closed band: right moves inside the row only, and a miss on its
+/// last column leaves the pane through [onExitRight] (which falls back to the
+/// enclosing [TvPaneBoundary]) instead of wrapping into the next row. That is
+/// what makes "right, right, right, right again" land back on the sidebar
+/// rather than teleporting the remote to a different row.
+///
+/// Before focusing an off-screen cell the grid scrolls it into view and waits
+/// for the frame, so a requested focus is never invisible. Index-keyed nodes
+/// survive data swaps; if the focused index disappears, focus moves to the new
+/// last cell.
 class TvGrid<T> extends StatefulWidget {
   const TvGrid({
     required this.items,
@@ -20,6 +26,7 @@ class TvGrid<T> extends StatefulWidget {
     this.spacing = 20,
     this.childAspectRatio = 1,
     this.onExitLeft,
+    this.onExitRight,
     this.onExitUp,
     this.onItemActivate,
     this.onItemFocused,
@@ -36,6 +43,13 @@ class TvGrid<T> extends StatefulWidget {
   /// rows do not keep a band of empty space above and below each card.
   final double childAspectRatio;
   final VoidCallback? onExitLeft;
+
+  /// Hands focus out of the pane when pressing right on the last column (or on
+  /// the last item of a partially filled row).
+  ///
+  /// Defaults to the enclosing [TvPaneBoundary]'s right edge, so a page does
+  /// not have to wire it: on the shell that is the sidebar.
+  final VoidCallback? onExitRight;
 
   /// Hands focus back to the parent when pressing up on the first row,
   /// for example to return to a tab bar above the grid.
@@ -67,10 +81,8 @@ class _TvGridState<T> extends State<TvGrid<T>> {
   int _columns = 1;
   double _rowHeight = 1;
 
-  FocusNode _node(int index) => _nodes.putIfAbsent(
-    index,
-    () => FocusNode(debugLabel: 'TvGrid-$index'),
-  );
+  FocusNode _node(int index) =>
+      _nodes.putIfAbsent(index, () => FocusNode(debugLabel: 'TvGrid-$index'));
 
   void _cancelMoves() {
     _revision++;
@@ -118,10 +130,11 @@ class _TvGridState<T> extends State<TvGrid<T>> {
       final viewportTop = _scroll.offset;
       final viewportBottom = viewportTop + _scroll.position.viewportDimension;
       if (top < viewportTop || bottom > viewportBottom) {
-        final destination = (top < viewportTop
-                ? top - _edgeInset
-                : bottom - _scroll.position.viewportDimension + _edgeInset)
-            .clamp(0.0, _scroll.position.maxScrollExtent);
+        final destination =
+            (top < viewportTop
+                    ? top - _edgeInset
+                    : bottom - _scroll.position.viewportDimension + _edgeInset)
+                .clamp(0.0, _scroll.position.maxScrollExtent);
         await _scroll.animateTo(
           destination,
           duration: const Duration(milliseconds: 120),
@@ -149,6 +162,15 @@ class _TvGridState<T> extends State<TvGrid<T>> {
       return;
     }
     TvPaneBoundary.maybeOf(context)?.exitLeft();
+  }
+
+  void _exitRight(BuildContext context) {
+    final callback = widget.onExitRight;
+    if (callback != null) {
+      callback();
+      return;
+    }
+    TvPaneBoundary.maybeOf(context)?.exitRight();
   }
 
   @override
@@ -194,6 +216,16 @@ class _TvGridState<T> extends State<TvGrid<T>> {
                 }
                 next = index - 1;
               } else if (key == LogicalKeyboardKey.arrowRight) {
+                // A row is a closed band. Crossing into the next row on a
+                // right press means the remote can never reach the sidebar
+                // from the grid, which is the one direction a TV user expects
+                // to work from the edge of the screen.
+                final bool lastColumn = (index + 1) % columns == 0;
+                if (lastColumn || index + 1 >= widget.items.length) {
+                  _cancelMoves();
+                  _exitRight(context);
+                  return KeyEventResult.handled;
+                }
                 next = index + 1;
               } else if (key == LogicalKeyboardKey.arrowUp) {
                 next = index - columns;

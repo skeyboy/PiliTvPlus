@@ -12,14 +12,15 @@ import 'package:pili_tv_ui/pili_tv_ui.dart';
 import 'providers/home_feed_provider.dart';
 
 /// TV category section: paged video grid for one sidebar region.
+///
+/// A region page holds a single feed, i.e. exactly one tab, so it renders no
+/// heading above the grid: the highlighted sidebar entry already names the
+/// destination, and repeating it would cost the picture area a whole row.
 class TvCategorySection extends ConsumerStatefulWidget {
-  const TvCategorySection({required this.rid, required this.title, super.key});
+  const TvCategorySection({required this.rid, super.key});
 
   /// Region id passed to the category feed endpoint.
   final int rid;
-
-  /// Heading shown above the grid.
-  final String title;
 
   @override
   ConsumerState<TvCategorySection> createState() => _TvCategorySectionState();
@@ -30,7 +31,6 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
   static const int _prefetchThreshold = 3;
 
   static const int _backdropRows = 2;
-
 
   @override
   void initState() {
@@ -54,27 +54,9 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
         TvSpacing.md,
         0,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          _buildHeader(),
-          const SizedBox(height: TvSpacing.xs),
-          Expanded(child: _buildFeed(feed)),
-        ],
-      ),
+      child: _buildFeed(feed),
     );
   }
-
-  Widget _buildHeader() => Text(
-    widget.title,
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-    style: const TextStyle(
-      color: TvPalette.onBackground,
-      fontSize: 26,
-      fontWeight: FontWeight.w700,
-    ),
-  );
 
   Widget _buildFeed(HomeFeedState feed) {
     if (feed.isLoading && feed.items.isEmpty) {
@@ -232,25 +214,24 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
     );
   }
 
-  Widget _buildGrid(List<VideoCardModel> videos) =>
-      ValueListenableBuilder<int>(
-        valueListenable: TvLayoutSettings.gridColumns,
-        builder: (BuildContext context, int columns, Widget? _) =>
-            TvGrid<VideoCardModel>(
-              items: videos,
-              crossAxisCount: columns,
-              spacing: TvLayoutSettings.spacingFor(columns),
-              childAspectRatio: TvLayoutSettings.aspectRatioFor(columns),
-              onItemFocused: (int index) => _onItemFocused(index, videos),
-              onItemActivate: (int index) => _activate(videos[index]),
-              itemBuilder:
-                  (BuildContext context, VideoCardModel video, int index) =>
-                      TvVideoCard(
-                        data: _cardData(video),
-                        onTap: () => _activate(video),
-                      ),
-            ),
-      );
+  Widget _buildGrid(List<VideoCardModel> videos) => ValueListenableBuilder<int>(
+    valueListenable: TvLayoutSettings.gridColumns,
+    builder: (BuildContext context, int columns, Widget? _) =>
+        TvGrid<VideoCardModel>(
+          items: videos,
+          crossAxisCount: columns,
+          spacing: TvLayoutSettings.spacingFor(columns),
+          childAspectRatio: TvLayoutSettings.aspectRatioFor(columns),
+          onItemFocused: (int index) => _onItemFocused(index, videos),
+          onItemActivate: (int index) => _activate(videos[index]),
+          itemBuilder:
+              (BuildContext context, VideoCardModel video, int index) =>
+                  TvVideoCard(
+                    data: _cardData(video),
+                    onTap: () => _activate(video),
+                  ),
+        ),
+  );
 
   TvVideoCardData _cardData(VideoCardModel video) {
     final String author = video.author.trim();
@@ -271,9 +252,9 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
       ref.read(categoryFeedProvider(widget.rid).notifier).loadMore();
     }
     final int columns = TvLayoutSettings.gridColumns.value;
-    TvBackdropScope.maybeOf(context)?.show(
-      index ~/ columns < _backdropRows ? videos[index].coverUrl : null,
-    );
+    TvBackdropScope.maybeOf(
+      context,
+    )?.show(index ~/ columns < _backdropRows ? videos[index].coverUrl : null);
   }
 
   void _activate(VideoCardModel video) {
