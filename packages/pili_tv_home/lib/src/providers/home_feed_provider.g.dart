@@ -126,7 +126,7 @@ final class CategoryFeedNotifierProvider
   /// Per-region paging controller backed by [getIt]<[PiliRepository]>.
   CategoryFeedNotifierProvider._({
     required CategoryFeedNotifierFamily super.from,
-    required int super.argument,
+    required CategoryFeedKey super.argument,
   }) : super(
          retry: null,
          name: r'categoryFeedProvider',
@@ -169,7 +169,7 @@ final class CategoryFeedNotifierProvider
 }
 
 String _$categoryFeedNotifierHash() =>
-    r'79ac99441a3132452c4fd8950254f6f9096efb65';
+    r'bcfa82f274c721c9aa38112a746b8e3c5a2304ca';
 
 /// Per-region paging controller backed by [getIt]<[PiliRepository]>.
 
@@ -180,7 +180,7 @@ final class CategoryFeedNotifierFamily extends $Family
           HomeFeedState,
           HomeFeedState,
           HomeFeedState,
-          int
+          CategoryFeedKey
         > {
   CategoryFeedNotifierFamily._()
     : super(
@@ -193,8 +193,8 @@ final class CategoryFeedNotifierFamily extends $Family
 
   /// Per-region paging controller backed by [getIt]<[PiliRepository]>.
 
-  CategoryFeedNotifierProvider call(int rid) =>
-      CategoryFeedNotifierProvider._(argument: rid, from: this);
+  CategoryFeedNotifierProvider call(CategoryFeedKey key) =>
+      CategoryFeedNotifierProvider._(argument: key, from: this);
 
   @override
   String toString() => r'categoryFeedProvider';
@@ -203,10 +203,10 @@ final class CategoryFeedNotifierFamily extends $Family
 /// Per-region paging controller backed by [getIt]<[PiliRepository]>.
 
 abstract class _$CategoryFeedNotifier extends $Notifier<HomeFeedState> {
-  late final _$args = ref.$arg as int;
-  int get rid => _$args;
+  late final _$args = ref.$arg as CategoryFeedKey;
+  CategoryFeedKey get key => _$args;
 
-  HomeFeedState build(int rid);
+  HomeFeedState build(CategoryFeedKey key);
   @$mustCallSuper
   @override
   WhenComplete runBuild() {

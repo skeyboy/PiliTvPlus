@@ -13,13 +13,13 @@ import 'providers/home_feed_provider.dart';
 
 /// TV category section: paged video grid for one sidebar region.
 ///
-/// A region page holds a single feed, i.e. exactly one tab, so it renders no
-/// heading above the grid: the highlighted sidebar entry already names the
-/// destination, and repeating it would cost the picture area a whole row.
+/// A region page has no decorative heading: the highlighted sidebar entry
+/// already names the destination. It does show a rail when the region has
+/// second-level categories, because those change what the grid contains.
 class TvCategorySection extends ConsumerStatefulWidget {
   const TvCategorySection({required this.rid, super.key});
 
-  /// Region id passed to the category feed endpoint.
+  /// Top-level region id passed to `/x/web-interface/newlist`.
   final int rid;
 
   @override
@@ -32,33 +32,116 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
 
   static const int _backdropRows = 2;
 
+  /// Index `0` is the synthetic "all sub-categories" choice.
+  int _subIndex = 0;
+
+  final TvChoiceRailController _railController = TvChoiceRailController();
+  final FocusNode _gridFirstNode = FocusNode(debugLabel: 'TvCategory-first');
+  final FocusNode _gridScopeNode = FocusNode(
+    debugLabel: 'TvCategory-gridScope',
+  );
+
   @override
   void initState() {
     super.initState();
     // Deferred: providers must not be mutated while the tree is building.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        ref.read(categoryFeedProvider(widget.rid).notifier).load();
-      }
+      if (!mounted) return;
+      ref
+          .read(
+            categoryFeedProvider(_key(const <CategorySubcategory>[])).notifier,
+          )
+          .load();
     });
   }
 
   @override
-  Widget build(BuildContext context) {
-    final HomeFeedState feed = ref.watch(categoryFeedProvider(widget.rid));
+  void dispose() {
+    _gridFirstNode.dispose();
+    _gridScopeNode.dispose();
+    super.dispose();
+  }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        TvSpacing.md,
-        TvSpacing.sm,
-        TvSpacing.md,
-        0,
+  /// The shared catalog has no "all" key yet; keep this label local instead
+  /// of regenerating slang for a single TV-only word.
+  String get _allLabel =>
+      LocaleSettings.currentLocale == AppLocale.en ? 'All' : '全部';
+
+  /// Sub-rail entries: "全部" plus the region's real second-level categories.
+  List<String> _labels(List<CategorySubcategory> subs) => <String>[
+    _allLabel,
+    for (final CategorySubcategory sub in subs) sub.name,
+  ];
+
+  CategoryFeedKey _key(List<CategorySubcategory> subs) => (
+    rid: widget.rid,
+    subRid: _subIndex == 0 || _subIndex > subs.length
+        ? null
+        : subs[_subIndex - 1].rid,
+  );
+
+  bool _handleBack(List<CategorySubcategory> subs) {
+    if (subs.isEmpty || !_gridScopeNode.hasFocus) return false;
+    _railController.focusSelected();
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AsyncValue<List<CategorySubcategory>> asyncSub = ref.watch(
+      subCategoriesProvider(widget.rid),
+    );
+    final List<CategorySubcategory> subs =
+        asyncSub.value ?? const <CategorySubcategory>[];
+    final int selected = _subIndex.clamp(0, subs.length);
+    if (selected != _subIndex) _subIndex = selected;
+
+    final CategoryFeedKey key = _key(subs);
+    final HomeFeedState feed = ref.watch(categoryFeedProvider(key));
+
+    // A newly selected sub-category has its own idle notifier; start it after
+    // the frame instead of mutating a provider during build.
+    if (!feed.isLoading &&
+        feed.items.isEmpty &&
+        feed.error == null &&
+        feed.page == 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(categoryFeedProvider(key).notifier).load();
+      });
+    }
+
+    return TvBackScope(
+      onBack: () => _handleBack(subs),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          TvSpacing.md,
+          TvSpacing.sm,
+          TvSpacing.md,
+          0,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (subs.isNotEmpty)
+              TvChoiceRail(
+                labels: _labels(subs),
+                selectedIndex: _subIndex,
+                controller: _railController,
+                trailingFocusNode: _gridFirstNode,
+                downFocusNode: _gridFirstNode,
+                onChanged: (int index) {
+                  if (index == _subIndex) return;
+                  setState(() => _subIndex = index);
+                },
+              ),
+            Expanded(child: _buildFeed(feed, key)),
+          ],
+        ),
       ),
-      child: _buildFeed(feed),
     );
   }
 
-  Widget _buildFeed(HomeFeedState feed) {
+  Widget _buildFeed(HomeFeedState feed, CategoryFeedKey key) {
     if (feed.isLoading && feed.items.isEmpty) {
       return _status(Icons.hourglass_top, t.common.loading);
     }
@@ -67,7 +150,7 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
         Icons.error_outline,
         t.common.error,
         subtitle: feed.error?.toString(),
-        action: _buildRetry(),
+        action: _buildRetry(key),
       );
     }
     if (feed.items.isEmpty) {
@@ -81,14 +164,20 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Expanded(child: _buildGrid(feed.items)),
-        if (feed.error != null) _buildInlineError(feed.error),
+        Expanded(
+          child: Focus(
+            focusNode: _gridScopeNode,
+            canRequestFocus: false,
+            child: _buildGrid(feed.items, key),
+          ),
+        ),
+        if (feed.error != null) _buildInlineError(feed.error, key),
         _buildFooter(feed),
       ],
     );
   }
 
-  Widget _buildInlineError(Object? error) => Padding(
+  Widget _buildInlineError(Object? error, CategoryFeedKey key) => Padding(
     padding: const EdgeInsets.symmetric(vertical: TvSpacing.xs),
     child: Row(
       children: <Widget>[
@@ -103,14 +192,13 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
           ),
         ),
         const SizedBox(width: TvSpacing.sm),
-        _buildRetry(),
+        _buildRetry(key),
       ],
     ),
   );
 
-  Widget _buildRetry() => TvFocusable(
-    onActivate: () =>
-        ref.read(categoryFeedProvider(widget.rid).notifier).retry(),
+  Widget _buildRetry(CategoryFeedKey key) => TvFocusable(
+    onActivate: () => ref.read(categoryFeedProvider(key).notifier).retry(),
     child: Container(
       padding: const EdgeInsets.symmetric(
         horizontal: TvSpacing.md,
@@ -214,24 +302,27 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
     );
   }
 
-  Widget _buildGrid(List<VideoCardModel> videos) => ValueListenableBuilder<int>(
-    valueListenable: TvLayoutSettings.gridColumns,
-    builder: (BuildContext context, int columns, Widget? _) =>
-        TvGrid<VideoCardModel>(
-          items: videos,
-          crossAxisCount: columns,
-          spacing: TvLayoutSettings.spacingFor(columns),
-          childAspectRatio: TvLayoutSettings.aspectRatioFor(columns),
-          onItemFocused: (int index) => _onItemFocused(index, videos),
-          onItemActivate: (int index) => _activate(videos[index]),
-          itemBuilder:
-              (BuildContext context, VideoCardModel video, int index) =>
-                  TvVideoCard(
-                    data: _cardData(video),
-                    onTap: () => _activate(video),
-                  ),
-        ),
-  );
+  Widget _buildGrid(List<VideoCardModel> videos, CategoryFeedKey key) =>
+      ValueListenableBuilder<int>(
+        valueListenable: TvLayoutSettings.gridColumns,
+        builder: (BuildContext context, int columns, Widget? _) =>
+            TvGrid<VideoCardModel>(
+              items: videos,
+              crossAxisCount: columns,
+              spacing: TvLayoutSettings.spacingFor(columns),
+              childAspectRatio: TvLayoutSettings.aspectRatioFor(columns),
+              firstNode: _gridFirstNode,
+              onExitUp: () => _railController.focusSelected(),
+              onItemFocused: (int index) => _onItemFocused(index, videos, key),
+              onItemActivate: (int index) => _activate(videos[index]),
+              itemBuilder:
+                  (BuildContext context, VideoCardModel video, int index) =>
+                      TvVideoCard(
+                        data: _cardData(video),
+                        onTap: () => _activate(video),
+                      ),
+            ),
+      );
 
   TvVideoCardData _cardData(VideoCardModel video) {
     final String author = video.author.trim();
@@ -247,9 +338,13 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
     );
   }
 
-  void _onItemFocused(int index, List<VideoCardModel> videos) {
+  void _onItemFocused(
+    int index,
+    List<VideoCardModel> videos,
+    CategoryFeedKey key,
+  ) {
     if (index >= videos.length - _prefetchThreshold) {
-      ref.read(categoryFeedProvider(widget.rid).notifier).loadMore();
+      ref.read(categoryFeedProvider(key).notifier).loadMore();
     }
     final int columns = TvLayoutSettings.gridColumns.value;
     TvBackdropScope.maybeOf(

@@ -12,6 +12,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import 'providers/auth_providers.dart';
 import 'providers/nav_stat_provider.dart';
+import 'providers/user_library_provider.dart';
 
 /// One selectable destination inside the "Mine" section.
 class _MineEntry {
@@ -31,7 +32,11 @@ class _MineEntry {
 /// "Mine" section: the account header plus the destinations that used to live
 /// in the sidebar (following feed and settings), with QR sign-in on demand.
 class TvMineSection extends ConsumerStatefulWidget {
-  const TvMineSection({super.key});
+  const TvMineSection({this.onOpenVideo, super.key});
+
+  /// Host-provided navigation into the full-screen detail route. The account
+  /// package deliberately does not depend on the app's router.
+  final ValueChanged<String>? onOpenVideo;
 
   @override
   ConsumerState<TvMineSection> createState() => _TvMineSectionState();
@@ -39,7 +44,7 @@ class TvMineSection extends ConsumerStatefulWidget {
 
 class _TvMineSectionState extends ConsumerState<TvMineSection> {
   /// Index of the settings entry inside [_destinations].
-  static const int _settingsIndex = 1;
+  static const int _settingsIndex = 3;
 
   /// Fixed width of the left destination rail.
   static const double _railWidth = 300;
@@ -57,7 +62,9 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   /// Whether the QR panel currently covers the preview area.
   bool _loginOpen = false;
 
-  final FocusNode _dynamicNode = FocusNode(debugLabel: 'TvMine-dynamic');
+  final FocusNode _favoritesNode = FocusNode(debugLabel: 'TvMine-favorites');
+  final FocusNode _watchLaterNode = FocusNode(debugLabel: 'TvMine-watchLater');
+  final FocusNode _historyNode = FocusNode(debugLabel: 'TvMine-history');
   final FocusNode _settingsNode = FocusNode(debugLabel: 'TvMine-settings');
   final FocusNode _signOutNode = FocusNode(debugLabel: 'TvMine-signOut');
   final FocusNode _loginNode = FocusNode(debugLabel: 'TvMine-login');
@@ -68,9 +75,21 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   final FocusNode _refreshNode = FocusNode(debugLabel: 'TvMine-refreshQr');
   final FocusNode _backNode = FocusNode(debugLabel: 'TvMine-back');
 
+  /// Caller-owned first cell of the right-hand grid; the rail entries hand
+  /// focus to it directly instead of trusting D-pad geometry.
+  final FocusNode _gridFirstNode = FocusNode(debugLabel: 'TvMine-gridFirst');
+  final FocusNode _folderBackNode = FocusNode(debugLabel: 'TvMine-folderBack');
+  final FocusNode _retryNode = FocusNode(debugLabel: 'TvMine-retry');
+
+  /// Set while a favourites folder's videos are shown instead of the folder
+  /// list. Back returns to the list before it returns to the rail.
+  UserFolder? _activeFolder;
+
   @override
   void dispose() {
-    _dynamicNode.dispose();
+    _favoritesNode.dispose();
+    _watchLaterNode.dispose();
+    _historyNode.dispose();
     _settingsNode.dispose();
     _signOutNode.dispose();
     _loginNode.dispose();
@@ -78,6 +97,9 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     _statsNode.dispose();
     _refreshNode.dispose();
     _backNode.dispose();
+    _gridFirstNode.dispose();
+    _folderBackNode.dispose();
+    _retryNode.dispose();
     super.dispose();
   }
 
@@ -99,10 +121,22 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
 
   List<_MineEntry> get _destinations => <_MineEntry>[
     _MineEntry(
-      icon: Icons.playlist_play_outlined,
-      selectedIcon: Icons.playlist_play,
-      label: t.mine.dynamic,
-      hint: t.mine.dynamicHint,
+      icon: Icons.favorite_border,
+      selectedIcon: Icons.favorite,
+      label: _labels.favorites,
+      hint: _labels.favoritesHint,
+    ),
+    _MineEntry(
+      icon: Icons.watch_later_outlined,
+      selectedIcon: Icons.watch_later,
+      label: _labels.watchLater,
+      hint: _labels.watchLaterHint,
+    ),
+    _MineEntry(
+      icon: Icons.history,
+      selectedIcon: Icons.history,
+      label: _labels.history,
+      hint: _labels.historyHint,
     ),
     _MineEntry(
       icon: Icons.settings_outlined,
@@ -126,9 +160,15 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
 
     return TvBackScope(
       onBack: () {
-        if (!_loginOpen) return false;
-        _closeLogin();
-        return true;
+        if (_loginOpen) {
+          _closeLogin();
+          return true;
+        }
+        if (_selected == 0 && _activeFolder != null) {
+          _closeFolder();
+          return true;
+        }
+        return false;
       },
       child: FocusTraversalGroup(
         child: DecoratedBox(
@@ -199,14 +239,22 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
               ),
               const SizedBox(height: 2),
               if (loggedIn)
-                Row(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    _buildLevelBadge(session.level),
-                    if (session.vipStatus > 0) ...<Widget>[
-                      const SizedBox(width: TvSpacing.xs),
-                      _buildVipBadge(),
-                    ],
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        _buildLevelBadge(session.level),
+                        if (session.vipStatus > 0) ...<Widget>[
+                          const SizedBox(width: TvSpacing.xs),
+                          _buildVipBadge(),
+                        ],
+                      ],
+                    ),
+                    if (session.nextExp > session.currentExp)
+                      _buildLevelProgress(session),
                   ],
                 )
               else
@@ -458,6 +506,43 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     ),
   );
 
+  /// Level progress mirrors the phone client: current/next EXP plus a bar.
+  Widget _buildLevelProgress(AuthSession session) {
+    final double fraction = (session.currentExp / session.nextExp).clamp(
+      0.0,
+      1.0,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: TvSpacing.xs),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          SizedBox(
+            width: 160,
+            height: 4,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: fraction,
+                backgroundColor: TvPalette.outline,
+                color: TvPalette.primary,
+                minHeight: 4,
+              ),
+            ),
+          ),
+          const SizedBox(width: TvSpacing.sm),
+          Text(
+            '${_labels.experience} ${session.currentExp}/${session.nextExp}',
+            style: const TextStyle(
+              color: TvPalette.onBackgroundMuted,
+              fontSize: 12,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildVipBadge() => Container(
     padding: const EdgeInsets.symmetric(horizontal: TvSpacing.sm, vertical: 2),
     decoration: BoxDecoration(
@@ -487,6 +572,13 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     ],
   );
 
+  FocusNode _nodeForDestination(int index) => switch (index) {
+    0 => _favoritesNode,
+    1 => _watchLaterNode,
+    2 => _historyNode,
+    _ => _settingsNode,
+  };
+
   Widget _buildEntry(int index) {
     final _MineEntry entry = _destinations[index];
     final bool selected = _selected == index;
@@ -494,7 +586,7 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     return Padding(
       padding: const EdgeInsets.only(bottom: TvSpacing.sm),
       child: TvFocusable(
-        focusNode: index == 0 ? _dynamicNode : _settingsNode,
+        focusNode: _nodeForDestination(index),
         onActivate: () => _select(index),
         onFocusChanged: (bool focused) {
           if (focused) _select(index);
@@ -607,11 +699,28 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     if (_selected == _settingsIndex) {
       return _buildSettingsPreview();
     }
-    return _buildPlaceholderPreview(destinations[_selected]);
+    return _buildLibraryPreview(destinations[_selected]);
   }
 
-  /// Placeholder preview kept for entries that have no real content yet.
-  Widget _buildPlaceholderPreview(_MineEntry entry) => _panel(
+  /// Real account-library content: favourites, watch later and history.
+  ///
+  /// Guests get a focusable sign-in target instead of a fake list; a failed
+  /// request gets a retry target instead of offline samples.
+  Widget _buildLibraryPreview(_MineEntry entry) {
+    final AuthSession session = ref.watch(authSessionProvider);
+    if (!session.isLogin) return _buildSignInPrompt(entry);
+    if (_selected == 0 && _activeFolder == null) {
+      return _buildFoldersPreview();
+    }
+    final UserFeedKey key = switch (_selected) {
+      0 => (kind: UserFeedKind.favorites, id: _activeFolder?.id ?? 0),
+      1 => (kind: UserFeedKind.watchLater, id: 0),
+      _ => (kind: UserFeedKind.history, id: 0),
+    };
+    return _buildVideoFeedPreview(entry, key);
+  }
+
+  Widget _buildSignInPrompt(_MineEntry entry) => _panel(
     child: Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -628,21 +737,298 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
           ),
           const SizedBox(height: TvSpacing.xs),
           Text(
-            entry.hint,
+            _labels.libraryLoginHint,
             style: const TextStyle(
               color: TvPalette.onBackgroundMuted,
-              fontSize: 15,
+              fontSize: 16,
             ),
           ),
           const SizedBox(height: TvSpacing.md),
+          _panelButton(
+            node: _gridFirstNode,
+            label: t.mine.login,
+            onActivate: _openLogin,
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _buildFoldersPreview() {
+    final AsyncValue<List<UserFolder>> async = ref.watch(favFoldersProvider);
+    return _panel(
+      child: Padding(
+        padding: const EdgeInsets.all(TvSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                const Icon(Icons.favorite, size: 20, color: TvPalette.primary),
+                const SizedBox(width: TvSpacing.sm),
+                Expanded(
+                  child: Text(
+                    _labels.favorites,
+                    style: const TextStyle(
+                      color: TvPalette.onBackground,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (async.value != null)
+                  Text(
+                    '${async.value!.length}',
+                    style: const TextStyle(
+                      color: TvPalette.onBackgroundMuted,
+                      fontSize: 15,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: TvSpacing.sm),
+            Expanded(
+              child: async.isLoading && async.value == null
+                  ? _centerStatus(Icons.hourglass_top, t.common.loading)
+                  : async.hasError && async.value == null
+                  ? _centerStatus(
+                      Icons.error_outline,
+                      t.common.error,
+                      action: _panelButton(
+                        node: _retryNode,
+                        label: t.common.retry,
+                        onActivate: () => ref.invalidate(favFoldersProvider),
+                      ),
+                    )
+                  : (async.value ?? const <UserFolder>[]).isEmpty
+                  ? _centerStatus(Icons.favorite_border, _labels.noFolders)
+                  : TvGrid<UserFolder>(
+                      items: async.value!,
+                      crossAxisCount: 3,
+                      spacing: TvSpacing.sm,
+                      childAspectRatio: 1.05,
+                      firstNode: _gridFirstNode,
+                      onItemActivate: (int index) =>
+                          _openFolder(async.value![index]),
+                      itemBuilder:
+                          (BuildContext context, UserFolder folder, _) =>
+                              _folderTile(folder),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _folderTile(UserFolder folder) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: <Widget>[
+      Expanded(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            color: TvPalette.surfaceRaised,
+            child: folder.coverUrl.isEmpty
+                ? const Icon(
+                    Icons.favorite_border,
+                    size: 44,
+                    color: TvPalette.onBackgroundMuted,
+                  )
+                : TvNetworkImage(folder.coverUrl, fadeIn: false),
+          ),
+        ),
+      ),
+      const SizedBox(height: TvSpacing.xs),
+      Text(
+        folder.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          color: TvPalette.onBackground,
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      Text(
+        '${folder.count} ${_labels.videos}',
+        style: const TextStyle(
+          color: TvPalette.onBackgroundMuted,
+          fontSize: 12,
+        ),
+      ),
+    ],
+  );
+
+  Widget _buildVideoFeedPreview(_MineEntry entry, UserFeedKey key) {
+    final UserFeedState feed = ref.watch(userFeedProvider(key));
+
+    // A newly selected feed starts idle; kick it off after the frame so the
+    // provider is never mutated from inside build.
+    if (!feed.isLoading &&
+        feed.items.isEmpty &&
+        feed.error == null &&
+        feed.page == 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(userFeedProvider(key).notifier).load();
+      });
+    }
+
+    return _panel(
+      child: Padding(
+        padding: const EdgeInsets.all(TvSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (_activeFolder != null)
+              Row(
+                children: <Widget>[
+                  _panelButton(
+                    node: _folderBackNode,
+                    label: _labels.backToFolders,
+                    onActivate: _closeFolder,
+                  ),
+                  const SizedBox(width: TvSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      _activeFolder!.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: TvPalette.onBackgroundMuted,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            const SizedBox(height: TvSpacing.sm),
+            Expanded(
+              child: feed.isLoading && feed.items.isEmpty
+                  ? _centerStatus(Icons.hourglass_top, t.common.loading)
+                  : feed.error != null && feed.items.isEmpty
+                  ? _centerStatus(
+                      Icons.error_outline,
+                      t.common.error,
+                      subtitle: feed.error.toString(),
+                      action: _panelButton(
+                        node: _retryNode,
+                        label: t.common.retry,
+                        onActivate: () => unawaited(
+                          ref.read(userFeedProvider(key).notifier).retry(),
+                        ),
+                      ),
+                    )
+                  : feed.items.isEmpty
+                  ? _centerStatus(Icons.video_library_outlined, entry.hint)
+                  : _buildAccountGrid(feed, key),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAccountGrid(
+    UserFeedState feed,
+    UserFeedKey key,
+  ) => ValueListenableBuilder<int>(
+    valueListenable: TvLayoutSettings.gridColumns,
+    builder: (BuildContext context, int columns, Widget? _) =>
+        TvGrid<VideoCardModel>(
+          items: feed.items,
+          crossAxisCount: columns,
+          spacing: TvLayoutSettings.spacingFor(columns),
+          childAspectRatio: TvLayoutSettings.aspectRatioFor(columns),
+          firstNode: _gridFirstNode,
+          onItemFocused: (int index) {
+            if (index >= feed.items.length - 3 && feed.hasMore) {
+              unawaited(ref.read(userFeedProvider(key).notifier).loadMore());
+            }
+          },
+          onItemActivate: (int index) =>
+              widget.onOpenVideo?.call(feed.items[index].id),
+          itemBuilder:
+              (BuildContext context, VideoCardModel video, int index) =>
+                  TvVideoCard(
+                    data: TvVideoCardData(
+                      title: video.title,
+                      subtitle: video.author.trim().isEmpty
+                          ? t.video.unknownAuthor
+                          : video.author,
+                      coverUrl: video.coverUrl,
+                      badge: video.badge.trim().isEmpty ? null : video.badge,
+                      durationSeconds: video.durationSeconds,
+                      viewCount: video.viewCount,
+                      danmakuCount: video.danmakuCount,
+                    ),
+                  ),
+        ),
+  );
+
+  Widget _centerStatus(
+    IconData icon,
+    String message, {
+    String? subtitle,
+    Widget? action,
+  }) => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Icon(icon, size: 48, color: TvPalette.outline),
+        const SizedBox(height: TvSpacing.sm),
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: TvPalette.onBackground, fontSize: 17),
+        ),
+        if (subtitle != null) ...<Widget>[
+          const SizedBox(height: TvSpacing.xs),
           Text(
-            t.placeholder.title,
+            subtitle,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: TvPalette.onBackgroundMuted,
-              fontSize: 14,
+              fontSize: 13,
             ),
           ),
         ],
+        if (action != null) ...<Widget>[
+          const SizedBox(height: TvSpacing.md),
+          action,
+        ],
+      ],
+    ),
+  );
+
+  Widget _panelButton({
+    required FocusNode node,
+    required String label,
+    required VoidCallback onActivate,
+  }) => TvFocusable(
+    focusNode: node,
+    onActivate: onActivate,
+    child: Container(
+      constraints: _minTarget,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(
+        horizontal: TvSpacing.md,
+        vertical: TvSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: TvPalette.surfaceRaised,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: TvPalette.outline),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: TvPalette.onBackground,
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     ),
   );
@@ -1045,28 +1431,37 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   void _closeLogin() {
     ref.read(loginQrProvider.notifier).cancel();
     if (_loginOpen) {
-      setState(() {
-        _loginOpen = false;
-        _selected = _settingsIndex;
-      });
+      setState(() => _loginOpen = false);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       // The login button only exists while signed out.
-      final FocusNode target = ref.read(authSessionProvider).isLogin
-          ? _settingsNode
-          : _loginNode;
-      target.requestFocus();
+      if (ref.read(authSessionProvider).isLogin) {
+        _focusPreview();
+      } else {
+        _loginNode.requestFocus();
+      }
     });
   }
 
   void _finishLogin() {
     if (!mounted || !_loginOpen) return;
-    setState(() {
-      _loginOpen = false;
-      _selected = _settingsIndex;
+    // Stay on the destination the user opened the panel from: after signing in
+    // from 收藏 the folders are already there, so jumping to 设置 would hide
+    // the very content the login was for.
+    setState(() => _loginOpen = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusPreview();
     });
-    _settingsNode.requestFocus();
+  }
+
+  /// Focuses the first target of the active preview pane.
+  ///
+  /// Falls back to the account entry when the pane currently shows a status
+  /// placeholder (loading / empty / error), whose only target is the rail.
+  void _focusPreview() {
+    final bool hasGrid = _gridFirstNode.context != null;
+    (hasGrid ? _gridFirstNode : _settingsNode).requestFocus();
   }
 
   Future<void> _signOut() async {
@@ -1093,8 +1488,26 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   }
 
   void _select(int index) {
-    if (_selected == index) return;
-    setState(() => _selected = index);
+    if (_selected == index && _activeFolder == null) return;
+    setState(() {
+      _selected = index;
+      _activeFolder = null;
+    });
+  }
+
+  void _openFolder(UserFolder folder) {
+    setState(() => _activeFolder = folder);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _gridFirstNode.requestFocus();
+    });
+  }
+
+  void _closeFolder() {
+    if (_activeFolder == null) return;
+    setState(() => _activeFolder = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _gridFirstNode.requestFocus();
+    });
   }
 }
 
@@ -1124,4 +1537,14 @@ class _AccountLabels {
   String get coins => zh ? '硬币' : 'Coins';
   String get vip => zh ? '大会员' : 'VIP';
   String get refreshStats => zh ? '刷新' : 'Refresh';
+  String get favorites => zh ? '我的收藏' : 'Favourites';
+  String get favoritesHint => zh ? '收藏夹与视频' : 'Folders and videos';
+  String get watchLater => zh ? '稍后再看' : 'Watch later';
+  String get watchLaterHint => zh ? '稍后再看列表' : 'Your watch-later list';
+  String get history => zh ? '观看历史' : 'History';
+  String get historyHint => zh ? '最近观看的视频' : 'Recently watched videos';
+  String get libraryLoginHint => zh ? '登录后查看' : 'Sign in to see your list';
+  String get noFolders => zh ? '还没有收藏夹' : 'No folders yet';
+  String get videos => zh ? '个视频' : 'videos';
+  String get backToFolders => zh ? '返回收藏夹' : 'Folders';
 }

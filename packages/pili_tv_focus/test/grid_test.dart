@@ -22,6 +22,7 @@ Widget _grid({
   VoidCallback? onExitRight,
   VoidCallback? onExitUp,
   FocusNode? trailingFocusNode,
+  FocusNode? firstNode,
   int columns = 4,
 }) => TvGrid<int>(
   items: List<int>.generate(count, (int index) => index),
@@ -32,6 +33,7 @@ Widget _grid({
   onExitRight: onExitRight,
   onExitUp: onExitUp,
   trailingFocusNode: trailingFocusNode,
+  firstNode: firstNode,
   itemBuilder: (BuildContext context, int item, int index) =>
       ColoredBox(color: Colors.black, child: Text('cell $item')),
 );
@@ -243,6 +245,29 @@ void main() {
       await tester.pumpAndSettle();
 
       // No exception, no focus request on a missing index.
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('TvGrid caller-owned first node', () {
+    testWidgets('uses and does not dispose the caller node', (
+      WidgetTester tester,
+    ) async {
+      final FocusNode external = FocusNode(debugLabel: 'external-first');
+      addTearDown(external.dispose);
+      final List<int> focused = <int>[];
+
+      await tester.pumpWidget(
+        _host(_grid(count: 4, firstNode: external, onItemFocused: focused.add)),
+      );
+      await tester.pumpAndSettle();
+      expect(focused, <int>[0]);
+      expect(external.hasFocus, isTrue);
+
+      // The caller still owns the node: unmounting the grid must not leave a
+      // disposed node in the caller's hands (addTearDown would throw).
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
   });

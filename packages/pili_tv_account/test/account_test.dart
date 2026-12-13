@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pili_tv_core/pili_tv_core.dart';
 import 'package:pili_tv_data/pili_tv_data.dart';
-import 'package:pili_tv_data/src/models/nav_data.dart';
 import 'package:pili_tv_account/src/providers/auth_providers.dart';
 
 class FakeAuthRepository implements AuthRepository {
@@ -40,13 +39,24 @@ void main() {
         'isLogin': true,
         'money': 12.5,
         'level_info': {'current_level': 6, 'current_exp': 30000},
-        'vip': {'status': 1},
+        'vip': {'status': 1, 'vipType': 2},
+        'is_senior_member': 1,
       });
       expect(profile.level, 6);
       expect(profile.experience, 30000);
       expect(profile.vipStatus, 1);
+      expect(profile.vipType, 2);
+      expect(profile.isSeniorMember, 1);
+      expect(profile.currentExp, 30000);
+      expect(profile.nextExp, 0);
       expect(profile.money, 12.5);
       expect(NavData.fromJson(profile.toJson()), profile);
+      expect(
+        NavData.fromJson({
+          'level_info': {'current_exp': 100, 'next_exp': 900},
+        }).nextExp,
+        900,
+      );
       expect(AuthSession.fromJson({'isLogin': true, 'level': 5}).experience, 0);
       expect(NavStat.fromJson({'dynamic_count': 7}).dynamicCount, 7);
     },

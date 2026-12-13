@@ -56,6 +56,7 @@ class TvChoiceRail extends StatefulWidget {
 class _TvChoiceRailState extends State<TvChoiceRail> {
   final ScrollController _scroll = ScrollController();
   final Map<int, FocusNode> _nodes = <int, FocusNode>{};
+  final Map<int, BuildContext> _contexts = <int, BuildContext>{};
 
   /// Set only by rail-local ArrowLeft/ArrowRight moves. External focus must
   /// never select a tag just because geometry happened to land on it.
@@ -65,6 +66,22 @@ class _TvChoiceRailState extends State<TvChoiceRail> {
     index,
     () => FocusNode(debugLabel: 'TvChoiceRail-$index'),
   );
+
+  /// Scrolls the chip at [index] into the viewport.
+  ///
+  /// A region can carry a dozen second-level tabs, so the rail is wider than
+  /// the pane: without this the remote would move onto a label that is
+  /// clipped at the edge and the selection would be invisible.
+  void _reveal(int index) {
+    final BuildContext? context = _contexts[index];
+    if (context == null || !context.mounted) return;
+    Scrollable.ensureVisible(
+      context,
+      alignment: 0.5,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+    );
+  }
 
   /// True while any label owns the remote.
   bool get _hasFocus => _nodes.values.any((FocusNode node) => node.hasFocus);
@@ -91,6 +108,7 @@ class _TvChoiceRailState extends State<TvChoiceRail> {
     final int index = widget.selectedIndex;
     if (index < 0 || index >= widget.labels.length) return;
     _node(index).requestFocus();
+    _reveal(index);
   }
 
   @override
@@ -98,6 +116,7 @@ class _TvChoiceRailState extends State<TvChoiceRail> {
     if (widget.controller?._state == this) {
       widget.controller?._state = null;
     }
+    _contexts.clear();
     _scroll.dispose();
     for (final FocusNode node in _nodes.values) {
       node.dispose();
@@ -117,84 +136,93 @@ class _TvChoiceRailState extends State<TvChoiceRail> {
         for (int i = 0; i < widget.labels.length; i++)
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: Focus(
-              key: ValueKey<int>(i),
-              canRequestFocus: false,
-              onKeyEvent: (_, event) {
-                if (event is KeyUpEvent) return KeyEventResult.ignored;
-                final LogicalKeyboardKey key = event.logicalKey;
-                if (key == LogicalKeyboardKey.arrowDown) {
-                  final FocusNode? below = widget.downFocusNode;
-                  if (below == null) return KeyEventResult.ignored;
-                  below.requestFocus();
-                  return KeyEventResult.handled;
-                }
-                final int delta = key == LogicalKeyboardKey.arrowLeft
-                    ? -1
-                    : key == LogicalKeyboardKey.arrowRight
-                    ? 1
-                    : 0;
-                if (delta == 0) return KeyEventResult.ignored;
-                final int next = i + delta;
-                if (next < 0) {
-                  TvPaneBoundary.maybeOf(context)?.exitLeft();
-                  return KeyEventResult.handled;
-                }
-                if (next >= widget.labels.length) {
-                  final FocusNode? trailing = widget.trailingFocusNode;
-                  if (trailing != null) {
-                    trailing.requestFocus();
-                  }
-                  return KeyEventResult.handled;
-                }
-                _pendingSelect = next;
-                _node(next).requestFocus();
-                return KeyEventResult.handled;
-              },
-              child: TvFocusable(
-                key: ValueKey<int>(i),
-                focusNode: _node(i),
-                onActivate: () => widget.onChanged?.call(i),
-                // Rail-local moves select a tag; external focus only moves.
-                onFocusChanged: (bool focused) {
-                  if (!focused) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (!mounted) return;
-                      final bool onRail = _nodes.values.any(
-                        (FocusNode node) => node.hasFocus,
-                      );
-                      if (!onRail) _pendingSelect = null;
-                    });
-                    return;
-                  }
-                  if (_pendingSelect == i) {
-                    _pendingSelect = null;
-                    if (widget.selectedIndex != i) {
-                      widget.onChanged?.call(i);
+            child: Builder(
+              builder: (BuildContext itemContext) {
+                _contexts[i] = itemContext;
+                return Focus(
+                  key: ValueKey<int>(i),
+                  canRequestFocus: false,
+                  onKeyEvent: (_, event) {
+                    if (event is KeyUpEvent) return KeyEventResult.ignored;
+                    final LogicalKeyboardKey key = event.logicalKey;
+                    if (key == LogicalKeyboardKey.arrowDown) {
+                      final FocusNode? below = widget.downFocusNode;
+                      if (below == null) return KeyEventResult.ignored;
+                      below.requestFocus();
+                      return KeyEventResult.handled;
                     }
-                    return;
-                  }
-                  // Focus arrived from outside the rail (the list below it, the
-                  // pane on the left). It must not change the selection — and
-                  // it must not sit on the *other* label either, or the rim
-                  // would claim a tab the pane is not showing. Pull it onto the
-                  // selected label so the rail always reads as "you are here".
-                  if (widget.selectedIndex != i) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (!mounted || _pendingSelect != null) return;
-                      final int selected = widget.selectedIndex;
-                      if (selected == i) return;
-                      if (_nodes[i]?.hasFocus ?? false) {
-                        _node(selected).requestFocus();
+                    final int delta = key == LogicalKeyboardKey.arrowLeft
+                        ? -1
+                        : key == LogicalKeyboardKey.arrowRight
+                        ? 1
+                        : 0;
+                    if (delta == 0) return KeyEventResult.ignored;
+                    final int next = i + delta;
+                    if (next < 0) {
+                      TvPaneBoundary.maybeOf(context)?.exitLeft();
+                      return KeyEventResult.handled;
+                    }
+                    if (next >= widget.labels.length) {
+                      final FocusNode? trailing = widget.trailingFocusNode;
+                      if (trailing != null) {
+                        trailing.requestFocus();
                       }
-                    });
-                  }
-                },
-                child: _RailLabel(
-                  label: widget.labels[i],
-                  selected: widget.selectedIndex == i,
-                ),
-              ),
+                      return KeyEventResult.handled;
+                    }
+                    _pendingSelect = next;
+                    _node(next).requestFocus();
+                    _reveal(next);
+                    return KeyEventResult.handled;
+                  },
+                  child: TvFocusable(
+                    key: ValueKey<int>(i),
+                    focusNode: _node(i),
+                    onActivate: () => widget.onChanged?.call(i),
+                    // Rail-local moves select a tag; external focus only moves.
+                    onFocusChanged: (bool focused) {
+                      if (!focused) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (!mounted) return;
+                          final bool onRail = _nodes.values.any(
+                            (FocusNode node) => node.hasFocus,
+                          );
+                          if (!onRail) _pendingSelect = null;
+                        });
+                        return;
+                      }
+                      _reveal(i);
+                      if (_pendingSelect == i) {
+                        _pendingSelect = null;
+                        if (widget.selectedIndex != i) {
+                          widget.onChanged?.call(i);
+                        }
+                        return;
+                      }
+                      // Focus arrived from outside the rail (the list below it,
+                      // the pane on the left). It must not change the selection
+                      // — and it must not sit on the *other* label either, or
+                      // the rim would claim a tab the pane is not showing. Pull
+                      // it onto the selected label so the rail always reads as
+                      // "you are here".
+                      if (widget.selectedIndex != i) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (!mounted || _pendingSelect != null) return;
+                          final int selected = widget.selectedIndex;
+                          if (selected == i) return;
+                          if (_nodes[i]?.hasFocus ?? false) {
+                            _node(selected).requestFocus();
+                            _reveal(selected);
+                          }
+                        });
+                      }
+                    },
+                    child: _RailLabel(
+                      label: widget.labels[i],
+                      selected: widget.selectedIndex == i,
+                    ),
+                  ),
+                );
+              },
             ),
           ),
       ],

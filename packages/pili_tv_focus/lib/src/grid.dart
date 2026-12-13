@@ -31,6 +31,7 @@ class TvGrid<T> extends StatefulWidget {
     this.onItemActivate,
     this.onItemFocused,
     this.trailingFocusNode,
+    this.firstNode,
     super.key,
   });
 
@@ -63,6 +64,13 @@ class TvGrid<T> extends StatefulWidget {
   final ValueChanged<int>? onItemFocused;
   final FocusNode? trailingFocusNode;
 
+  /// Optional first cell node owned by the caller.
+  ///
+  /// Lets the control above the grid hand focus straight to its first card
+  /// (geometry is unreliable for a full-width grid). External nodes are never
+  /// disposed here; pass a stable node for the lifetime of the grid.
+  final FocusNode? firstNode;
+
   @override
   State<TvGrid<T>> createState() => _TvGridState<T>();
 }
@@ -81,8 +89,12 @@ class _TvGridState<T> extends State<TvGrid<T>> {
   int _columns = 1;
   double _rowHeight = 1;
 
-  FocusNode _node(int index) =>
-      _nodes.putIfAbsent(index, () => FocusNode(debugLabel: 'TvGrid-$index'));
+  FocusNode _node(int index) => _nodes.putIfAbsent(
+    index,
+    () => index == 0 && widget.firstNode != null
+        ? widget.firstNode!
+        : FocusNode(debugLabel: 'TvGrid-$index'),
+  );
 
   void _cancelMoves() {
     _revision++;
@@ -113,7 +125,7 @@ class _TvGridState<T> extends State<TvGrid<T>> {
     _revision++;
     _scroll.dispose();
     for (final node in _nodes.values) {
-      node.dispose();
+      if (node != widget.firstNode) node.dispose();
     }
     super.dispose();
   }

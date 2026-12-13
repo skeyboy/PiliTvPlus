@@ -122,18 +122,22 @@ class HomeFeedNotifier extends _$HomeFeedNotifier with _FeedPaging {
       getIt<PiliRepository>().loadFeed(_tab, page: page);
 }
 
+/// Identity of a region feed: the top-level region plus an optional
+/// second-level sub-region selected on the page's rail.
+typedef CategoryFeedKey = ({int rid, int? subRid});
+
 /// Per-region paging controller backed by [getIt]<[PiliRepository]>.
 @Riverpod(keepAlive: true)
 class CategoryFeedNotifier extends _$CategoryFeedNotifier with _FeedPaging {
-  late int _rid;
+  late CategoryFeedKey _key;
 
   @override
-  HomeFeedState build(int rid) {
-    _rid = rid;
+  HomeFeedState build(CategoryFeedKey key) {
+    _key = key;
     return const HomeFeedState();
   }
 
   @override
-  Future<FeedPage> fetchPage(int page) =>
-      getIt<PiliRepository>().loadCategoryFeed(_rid, page: page);
+  Future<FeedPage> fetchPage(int page) => getIt<PiliRepository>()
+      .loadCategoryFeed(_key.rid, page: page, subRid: _key.subRid);
 }

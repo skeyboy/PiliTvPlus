@@ -413,59 +413,76 @@ class TvShellState extends State<TvShell> {
   Widget _buildNavItem(int index) {
     final TvShellSection section = widget.sections[index];
     final bool selected = widget.selectedIndex == index;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: TvSpacing.xs),
-      child: TvFocusable(
-        focusNode: _navNodes[index],
-        // The rail owns the remote on startup; the content pane never
-        // autofocuses, so the first destination must claim it.
-        autofocus: index == 0,
-        onActivate: () => widget.onActivate(index),
-        onFocusChanged: (bool focused) {
-          if (focused) widget.onSelect(index);
-        },
-        // Selection is expressed by the indicator, icon and label only;
-        // a filled background behind the item would compete with the backdrop.
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: TvSpacing.xs,
-            vertical: 6,
-          ),
-          child: Row(
-            children: <Widget>[
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                width: 3,
-                height: 22,
-                decoration: BoxDecoration(
-                  color: selected ? TvPalette.primary : Colors.transparent,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: TvSpacing.sm),
-              Icon(
-                selected ? section.selectedIcon : section.icon,
-                size: 18,
-                color: selected
-                    ? TvPalette.primary
-                    : TvPalette.onBackgroundMuted,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  section.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: selected
-                        ? TvPalette.onBackground
-                        : TvPalette.onBackgroundMuted,
-                    fontSize: 15,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+    // Builder: `Scrollable.ensureVisible` needs a context inside the rail's
+    // viewport. The sidebar now carries a dozen-plus regions, so the remote
+    // can focus an entry that is scrolled out of sight.
+    return Builder(
+      builder: (BuildContext itemContext) => Padding(
+        padding: const EdgeInsets.only(bottom: TvSpacing.xs),
+        child: TvFocusable(
+          focusNode: _navNodes[index],
+          // The rail owns the remote on startup; the content pane never
+          // autofocuses, so the first destination must claim it.
+          autofocus: index == 0,
+          onActivate: () => widget.onActivate(index),
+          onFocusChanged: (bool focused) {
+            if (!focused) return;
+            widget.onSelect(index);
+            // Deferred: focus can change in the middle of a build, and
+            // `ensureVisible` starts a scroll animation.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted || !itemContext.mounted) return;
+              Scrollable.ensureVisible(
+                itemContext,
+                alignment: 0.4,
+                duration: const Duration(milliseconds: 160),
+                curve: Curves.easeOut,
+              );
+            });
+          },
+          // Selection is expressed by the indicator, icon and label only;
+          // a filled background behind the item would compete with the backdrop.
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: TvSpacing.xs,
+              vertical: 6,
+            ),
+            child: Row(
+              children: <Widget>[
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  width: 3,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: selected ? TvPalette.primary : Colors.transparent,
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: TvSpacing.sm),
+                Icon(
+                  selected ? section.selectedIcon : section.icon,
+                  size: 18,
+                  color: selected
+                      ? TvPalette.primary
+                      : TvPalette.onBackgroundMuted,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    section.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: selected
+                          ? TvPalette.onBackground
+                          : TvPalette.onBackgroundMuted,
+                      fontSize: 15,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
