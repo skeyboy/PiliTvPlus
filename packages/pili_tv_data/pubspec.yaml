@@ -21,6 +21,8 @@ dependencies:
     path: ../pili_tv_core
 
 dev_dependencies:
+  flutter_test:
+    sdk: flutter
   riverpod_generator: ^4.0.10
   build_runner: ^2.16.2
   freezed: ^4.0.3

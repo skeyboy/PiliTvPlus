@@ -4,6 +4,14 @@
 /// additional cross-package dependencies.
 abstract final class PiliApiConstants {
   static const String baseUrl = 'https://api.bilibili.com';
+
+  /// Host that actually serves the passport (login) endpoints.
+  ///
+  /// `api.bilibili.com` answers `404 text/html` for
+  /// `/x/passport-login/web/qrcode/*`, which is why the QR panel used to fail
+  /// with "Sign-in failed — try again". Measured: `passport.bilibili.com`
+  /// returns `200 application/json` with `qrcode_key` + `url`.
+  static const String passportBaseUrl = 'https://passport.bilibili.com';
   static const String popularPath = '/x/web-interface/popular';
   static const String recommendPath =
       '/x/web-interface/wbi/index/top/feed/rcmd';

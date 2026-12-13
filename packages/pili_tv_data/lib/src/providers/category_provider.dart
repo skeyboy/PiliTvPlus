@@ -2,6 +2,7 @@ import 'package:pili_tv_core/pili_tv_core.dart' show getIt;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../models/category_section.dart';
+import '../models/category_subcategory.dart';
 import '../repositories/pili_repository.dart';
 
 part 'category_provider.g.dart';
@@ -16,4 +17,13 @@ part 'category_provider.g.dart';
 @Riverpod(keepAlive: true)
 Future<List<CategorySection>> categorySections(Ref ref) async {
   return getIt<PiliRepository>().loadCategories();
+}
+
+/// Second-level regions present in one top-level region's recent uploads.
+///
+/// [keepAlive] matches the sidebar provider: switching sub-tabs must not
+/// refetch the same 50 archives just to rebuild the rail.
+@Riverpod(keepAlive: true)
+Future<List<CategorySubcategory>> subCategories(Ref ref, int rid) async {
+  return getIt<PiliRepository>().loadSubCategories(rid);
 }

@@ -14,12 +14,18 @@ abstract class AuthSession with _$AuthSession {
     @Default('') String face,
     @Default(0) int level,
     @Default(0) int experience,
+    @Default(0) int currentExp,
+    @Default(0) int nextExp,
+    @Default(0) int isSeniorMember,
 
     /// Coin balance mirrored from `/x/web-interface/nav`.
     @Default(0) double money,
 
     /// `0` for a regular account, `1` while a VIP subscription is active.
     @Default(0) int vipStatus,
+
+    /// `1` for an annual VIP, `2` for a monthly one; `0` when not a VIP.
+    @Default(0) int vipType,
     @Default(<String, String>{}) Map<String, String> cookies,
   }) = _AuthSession;
 

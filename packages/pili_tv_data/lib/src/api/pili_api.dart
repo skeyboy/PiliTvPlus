@@ -11,6 +11,7 @@ import '../models/reply_response.dart';
 import '../models/related_response.dart';
 import '../models/region_response.dart';
 import '../models/video_detail_response.dart';
+import 'pili_constants.dart';
 
 part 'pili_api.g.dart';
 
@@ -30,24 +31,6 @@ abstract class PiliApi {
   Future<PopularResponse> popular({
     @Query('pn') int page = 1,
     @Query('ps') int pageSize = 20,
-  });
-
-  /// Online category hints for the sidebar: `/x/web-interface/popular`.
-  ///
-  /// Each `data.list` item carries `tid`/`tname`, which the repository turns
-  /// into `CategorySection`s merged with the built-in core region list. The
-  /// `/x/web-interface/zone` endpoint is NOT a category list — it returns the
-  /// caller's IP location.
-  @GET('/x/web-interface/popular')
-  @Headers(<String, dynamic>{
-    'User-Agent':
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
-        '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-    'Referer': 'https://www.bilibili.com/',
-  })
-  Future<PopularResponse> categories({
-    @Query('pn') int page = 1,
-    @Query('ps') int pageSize = 50,
   });
 
   /// Placeholder for the web recommendation feed.
@@ -150,7 +133,12 @@ abstract class PiliApi {
   });
 
   /// Starts a login QR handshake.
-  @GET('/x/passport-login/web/qrcode/generate')
+  ///
+  /// Absolute URL on purpose: the passport endpoints only exist on
+  /// [PiliApiConstants.passportBaseUrl] — the shared `api.bilibili.com` base
+  /// answers 404 for them. Dio keeps the absolute path as-is, so the shared
+  /// client (and its cookie/retry interceptors) is still reused.
+  @GET('${PiliApiConstants.passportBaseUrl}/x/passport-login/web/qrcode/generate')
   @Headers(<String, dynamic>{
     'User-Agent':
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
@@ -160,7 +148,7 @@ abstract class PiliApi {
   Future<LoginQrResponse> loginQrGenerate();
 
   /// Polls the QR handshake state.
-  @GET('/x/passport-login/web/qrcode/poll')
+  @GET('${PiliApiConstants.passportBaseUrl}/x/passport-login/web/qrcode/poll')
   @Headers(<String, dynamic>{
     'User-Agent':
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
@@ -190,4 +178,63 @@ abstract class PiliApi {
     'Referer': 'https://www.bilibili.com/',
   })
   Future<NavStatResponse> navStat();
+
+  // The three account-library endpoints all reuse the popular feed's payload
+  // shape, so they are decoded as raw JSON by the repository instead of adding
+  // four near-identical response classes. Returning `String` keeps Retrofit's
+  // generated code trivial and lets one parser serve every endpoint.
+
+  /// Favourites folders created by [mid] (requires the account cookie).
+  @GET('/x/v3/fav/folder/created/list')
+  @Headers(<String, dynamic>{
+    'User-Agent':
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
+        '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Referer': 'https://www.bilibili.com/',
+  })
+  Future<String> favFolders({
+    @Query('up_mid') required int mid,
+    @Query('pn') int page = 1,
+    @Query('ps') int pageSize = 20,
+  });
+
+  /// Videos inside one favourites folder.
+  @GET('/x/v3/fav/resource/list')
+  @Headers(<String, dynamic>{
+    'User-Agent':
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
+        '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Referer': 'https://www.bilibili.com/',
+  })
+  Future<String> favResources({
+    @Query('media_id') required int mediaId,
+    @Query('pn') int page = 1,
+    @Query('ps') int pageSize = 20,
+  });
+
+  /// "Watch later" list of the signed-in account.
+  @GET('/x/v2/history/toview/web')
+  @Headers(<String, dynamic>{
+    'User-Agent':
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
+        '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Referer': 'https://www.bilibili.com/',
+  })
+  Future<String> watchLater({
+    @Query('pn') int page = 1,
+    @Query('ps') int pageSize = 20,
+  });
+
+  /// Watch history, paged by the opaque `max` cursor returned by the API.
+  @GET('/x/web-interface/history/cursor')
+  @Headers(<String, dynamic>{
+    'User-Agent':
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
+        '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Referer': 'https://www.bilibili.com/',
+  })
+  Future<String> history({
+    @Query('max') int max = 0,
+    @Query('ps') int pageSize = 20,
+  });
 }

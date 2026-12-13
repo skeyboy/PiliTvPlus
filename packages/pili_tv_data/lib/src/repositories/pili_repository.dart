@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:injectable/injectable.dart';
 
 import '../api/pili_api.dart';
 import '../models/category_section.dart';
+import '../models/category_subcategory.dart';
 import '../models/comment_page.dart';
 import '../models/comment_item.dart';
 import '../models/feed_page.dart';
@@ -14,13 +17,35 @@ import '../models/reply_response.dart';
 import '../models/video_card_model.dart';
 import '../models/video_detail_model.dart';
 import '../models/video_play_info.dart';
+import '../models/user_library.dart';
 import '../mock/mock_feed.dart';
 
 /// Feed source consumed by the app layer.
 abstract class PiliRepository {
   Future<FeedPage> loadFeed(FeedTab tab, {int page = 1, int pageSize = 20});
 
-  Future<FeedPage> loadCategoryFeed(int rid, {int page = 1, int pageSize = 20});
+  /// Region feed. When [subRid] is set only archives with that `tid` are kept:
+  /// Bilibili's `newlist` rejects second-level ids, so the parent page is
+  /// fetched and filtered locally.
+  Future<FeedPage> loadCategoryFeed(
+    int rid, {
+    int page = 1,
+    int pageSize = 20,
+    int? subRid,
+  });
+
+  /// Second-level regions actually present in [rid]'s recent archives.
+  Future<List<CategorySubcategory>> loadSubCategories(int rid);
+
+  /// Account library pages; all return an empty page rather than throwing when
+  /// signed out, expired or offline.
+  Future<List<UserFolder>> loadFavFolders({required int mid});
+
+  Future<FeedPage> loadFavFolder(int mediaId, {int page, int pageSize});
+
+  Future<FeedPage> loadWatchLater({int page, int pageSize});
+
+  Future<FeedPage> loadHistory({int page, int pageSize});
 
   Future<VideoDetailModel> loadDetail(String bvid);
 
@@ -122,110 +147,319 @@ class PiliRepositoryImpl implements PiliRepository {
     int rid, {
     int page = 1,
     int pageSize = 20,
+    int? subRid,
   }) async {
     final currentPage = page < 1 ? 1 : page;
     final size = pageSize < 1 ? 20 : pageSize;
 
+    if (subRid == null) {
+      try {
+        final response = await _api.region(
+          rid: rid,
+          page: currentPage,
+          pageSize: size,
+        );
+        if (response.code != 0) return _emptyPage(currentPage);
+        final List<PopularItem> items =
+            response.data?.archives ?? const <PopularItem>[];
+        return FeedPage(
+          items: items.map(_toVideoCard).toList(growable: false),
+          page: currentPage,
+          hasMore: items.length >= size,
+        );
+      } catch (_) {
+        // Empty, terminal page: a failed category must not be dressed up with
+        // offline samples that pretend to be that region's videos.
+        return _emptyPage(currentPage);
+      }
+    }
+
+    // A second-level region has no `newlist` endpoint of its own (measured:
+    // `rid=25/47/31/172` all answer `code=0` with zero archives, and
+    // `ranking/v2` returns no `data` for them either), so the parent stream is
+    // fetched and filtered locally. Two parent pages — 100 archives — per
+    // requested page, otherwise a rare child region renders a half-empty grid.
+    final List<List<PopularItem>> pages = await _regionPages(rid, <int>[
+      (currentPage - 1) * _parentPagesPerSubPage + 1,
+      currentPage * _parentPagesPerSubPage,
+    ]);
+    final List<PopularItem> merged = _mergeUnique(pages);
+    final List<PopularItem> selected = merged
+        .where((PopularItem item) => item.tid == subRid)
+        .toList(growable: false);
+    return FeedPage(
+      items: selected.map(_toVideoCard).toList(growable: false),
+      page: currentPage,
+      // The parent stream is exhausted only when its last page came back short.
+      hasMore: pages.last.length >= _parentPageSize,
+    );
+  }
+
+  /// Parent pages fetched per requested sub-region page.
+  static const int _parentPagesPerSubPage = 2;
+
+  /// `newlist` page size used whenever archives are filtered locally.
+  static const int _parentPageSize = 50;
+
+  /// Fetches [pages] of [rid] in parallel; a failed page yields an empty list.
+  Future<List<List<PopularItem>>> _regionPages(int rid, List<int> pages) =>
+      Future.wait(<Future<List<PopularItem>>>[
+        for (final int page in pages) _regionArchives(rid, page),
+      ]);
+
+  Future<List<PopularItem>> _regionArchives(int rid, int page) async {
     try {
       final response = await _api.region(
         rid: rid,
-        page: currentPage,
-        pageSize: size,
+        page: page,
+        pageSize: _parentPageSize,
       );
-      final items = response.code == 0 ? response.data?.archives : null;
-      if (items == null || items.isEmpty) {
-        return _mockCategoryPage(rid, currentPage, size);
-      }
-      final cards = items.map(_toVideoCard).toList(growable: false);
-      return FeedPage(
-        items: cards,
-        page: currentPage,
-        hasMore: cards.length >= size,
-      );
+      if (response.code != 0) return const <PopularItem>[];
+      return response.data?.archives ?? const <PopularItem>[];
     } catch (_) {
-      // Never surface network/parsing errors to the UI.
-      return _mockCategoryPage(rid, currentPage, size);
+      return const <PopularItem>[];
     }
   }
 
-  /// Core regions always present, even when the online endpoint refuses.
-  static const List<CategorySection> _builtInCategories = <CategorySection>[
-    CategorySection(rid: 13, name: '番剧', sortOrder: 0),
-    CategorySection(rid: 168, name: '国创原创', sortOrder: 1),
-    CategorySection(rid: 1, name: '动画', sortOrder: 2),
-    CategorySection(rid: 23, name: '电影', sortOrder: 3),
-    CategorySection(rid: 11, name: '电视剧', sortOrder: 4),
-    CategorySection(rid: 177, name: '纪录片', sortOrder: 5),
-    CategorySection(rid: 4, name: '游戏', sortOrder: 6),
-    CategorySection(rid: 36, name: '知识', sortOrder: 7),
+  /// Concatenates [pages], dropping archives that repeat across them.
+  static List<PopularItem> _mergeUnique(List<List<PopularItem>> pages) {
+    final Set<String> seen = <String>{};
+    final List<PopularItem> merged = <PopularItem>[];
+    for (final List<PopularItem> page in pages) {
+      for (final PopularItem item in page) {
+        if (item.bvid.isNotEmpty && !seen.add(item.bvid)) continue;
+        merged.add(item);
+      }
+    }
+    return merged;
+  }
+
+  /// Top-level regions the TV sidebar actually offers.
+  ///
+  /// Every id here answers `/x/web-interface/newlist` with real archives
+  /// (re-measured with `ps=50`: 1, 3, 4, 5, 11, 13, 23, 36, 119, 129, 155,
+  /// 160, 177, 181, 188, 202, 211). The previous "online" list mined `tid`
+  /// values from `/popular`, which are *second-level* ids: `newlist(rid=17)`
+  /// returns nothing, and the empty page was then replaced by offline samples,
+  /// making those sidebar entries look populated while showing videos from an
+  /// unrelated category. Regions are stable and tiny, so a checked-in list is
+  /// both more honest and offline-safe.
+  ///
+  /// 综艺(71), 国创(168), 动物圈(217), 汽车(223) and 运动(234) are absent on
+  /// purpose: `newlist` returns zero archives for them, they belong to the
+  /// WBI-signed `dynamic/region` path and would render as empty panes.
+  static const List<CategorySection> _categories = <CategorySection>[
+    CategorySection(rid: 1, name: '动画', sortOrder: 0),
+    CategorySection(rid: 13, name: '番剧', sortOrder: 1),
+    CategorySection(rid: 3, name: '音乐', sortOrder: 2),
+    CategorySection(rid: 129, name: '舞蹈', sortOrder: 3),
+    CategorySection(rid: 4, name: '游戏', sortOrder: 4),
+    CategorySection(rid: 36, name: '知识', sortOrder: 5),
+    CategorySection(rid: 188, name: '科技', sortOrder: 6),
+    CategorySection(rid: 160, name: '生活', sortOrder: 7),
+    CategorySection(rid: 211, name: '美食', sortOrder: 8),
+    CategorySection(rid: 119, name: '鬼畜', sortOrder: 9),
+    CategorySection(rid: 155, name: '时尚', sortOrder: 10),
+    CategorySection(rid: 202, name: '资讯', sortOrder: 11),
+    CategorySection(rid: 5, name: '娱乐', sortOrder: 12),
+    CategorySection(rid: 23, name: '电影', sortOrder: 13),
+    CategorySection(rid: 11, name: '电视剧', sortOrder: 14),
+    CategorySection(rid: 177, name: '纪录片', sortOrder: 15),
+    CategorySection(rid: 181, name: '影视', sortOrder: 16),
   ];
 
-  /// Maximum number of sidebar sections (8 built-ins + 4 online extras).
-  static const int _maxCategories = 12;
+  @override
+  Future<List<CategorySection>> loadCategories() async => _categories;
+
+  /// Second-level regions present in [rid]'s recent archives.
+  ///
+  /// `newlist` only accepts top-level ids, so the sub list has to be derived
+  /// from a sample of the parent feed. Two pages (100 archives) are sampled
+  /// and every child region is kept — singletons included — because dropping
+  /// them silently hid real tabs: 原创音乐, 电子竞技, 桌游棋牌, 手办·模玩 and
+  /// 设计·创意 all showed up only once in the first page but are permanent
+  /// second-level regions.
+  @override
+  Future<List<CategorySubcategory>> loadSubCategories(int rid) async {
+    final List<List<PopularItem>> pages = await _regionPages(rid, <int>[1, 2]);
+    final Set<String> seen = <String>{};
+    final Map<int, int> counts = <int, int>{};
+    final Map<int, String> names = <int, String>{};
+
+    for (final List<PopularItem> page in pages) {
+      for (final PopularItem item in page) {
+        if (item.bvid.isNotEmpty && !seen.add(item.bvid)) continue;
+        final String name = item.tname.trim();
+        if (item.tid <= 0 || item.tid == rid || name.isEmpty) continue;
+        counts[item.tid] = (counts[item.tid] ?? 0) + 1;
+        names.putIfAbsent(item.tid, () => name);
+      }
+    }
+    if (counts.isEmpty) return const <CategorySubcategory>[];
+
+    final List<CategorySubcategory> result =
+        <CategorySubcategory>[
+          for (final MapEntry<int, int> entry in counts.entries)
+            CategorySubcategory(
+              rid: entry.key,
+              name: names[entry.key]!,
+              count: entry.value,
+            ),
+        ]..sort((CategorySubcategory a, CategorySubcategory b) {
+          // Busiest child first: the tabs that can actually fill a grid lead.
+          final int byCount = b.count.compareTo(a.count);
+          return byCount != 0 ? byCount : a.name.compareTo(b.name);
+        });
+    return result.take(12).toList(growable: false);
+  }
 
   @override
-  Future<List<CategorySection>> loadCategories() async {
-    final List<CategorySection> online = await _requestCategories();
-    return _mergeCategories(online);
-  }
-
-  /// Fetches online category hints; returns an empty list on any failure.
-  Future<List<CategorySection>> _requestCategories() async {
+  Future<List<UserFolder>> loadFavFolders({required int mid}) async {
     try {
-      final response = await _api.categories(page: 1, pageSize: 50);
-      if (response.code != 0) return const <CategorySection>[];
-      final List<PopularItem> items =
-          response.data?.list ?? const <PopularItem>[];
-      final Map<int, CategorySection> byRid = <int, CategorySection>{};
-      for (final PopularItem item in items) {
-        final String name = item.tname.trim();
-        if (item.tid <= 0 || name.isEmpty) continue;
-        byRid.putIfAbsent(
-          item.tid,
-          () => CategorySection(rid: item.tid, name: name),
-        );
+      final Object? decoded = jsonDecode(await _api.favFolders(mid: mid));
+      if (decoded is! Map || decoded['code'] != 0) {
+        return const <UserFolder>[];
       }
-      return byRid.values.toList(growable: false);
+      final Object? data = decoded['data'];
+      final Object? raw = data is Map ? data['list'] : null;
+      if (raw is! List) return const <UserFolder>[];
+      return raw
+          .whereType<Map>()
+          .map((Map item) {
+            return UserFolder(
+              id: _asInt(item['id']),
+              name: _asString(item['title']),
+              coverUrl: _secureUrl(_asString(item['cover'])),
+              count: _asInt(item['media_count']),
+            );
+          })
+          .where((UserFolder folder) => folder.id > 0)
+          .toList(growable: false);
     } catch (_) {
-      // Never surface network/parsing errors to the UI.
-      return const <CategorySection>[];
+      return const <UserFolder>[];
     }
   }
 
-  /// Merges [online] with the built-in list: built-ins keep their positions,
-  /// online names override built-in names, extra online entries are appended.
-  List<CategorySection> _mergeCategories(List<CategorySection> online) {
-    final Map<int, CategorySection> onlineByRid = <int, CategorySection>{};
-    for (final CategorySection section in online) {
-      onlineByRid[section.rid] = section;
-    }
-
-    final List<CategorySection> merged = <CategorySection>[];
-    for (final CategorySection builtIn in _builtInCategories) {
-      final CategorySection? onlineMatch = onlineByRid.remove(builtIn.rid);
-      merged.add(
-        onlineMatch == null
-            ? builtIn
-            : CategorySection(
-                rid: builtIn.rid,
-                name: onlineMatch.name,
-                sortOrder: builtIn.sortOrder,
-              ),
-      );
-    }
-
-    final List<CategorySection> extras = onlineByRid.values.toList()
-      ..sort((CategorySection a, CategorySection b) => a.rid.compareTo(b.rid));
-    for (int i = 0; i < extras.length && merged.length < _maxCategories; i++) {
-      merged.add(
-        CategorySection(
-          rid: extras[i].rid,
-          name: extras[i].name,
-          sortOrder: _builtInCategories.length + i,
+  @override
+  Future<FeedPage> loadFavFolder(
+    int mediaId, {
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    final int currentPage = page < 1 ? 1 : page;
+    final int size = pageSize < 1 ? 20 : pageSize;
+    try {
+      final Object? decoded = jsonDecode(
+        await _api.favResources(
+          mediaId: mediaId,
+          page: currentPage,
+          pageSize: size,
         ),
       );
+      return _libraryPage(decoded, 'medias', currentPage, size);
+    } catch (_) {
+      return _emptyPage(currentPage);
     }
-    return merged.take(_maxCategories).toList(growable: false);
+  }
+
+  @override
+  Future<FeedPage> loadWatchLater({int page = 1, int pageSize = 20}) async {
+    final int currentPage = page < 1 ? 1 : page;
+    final int size = pageSize < 1 ? 20 : pageSize;
+    try {
+      final Object? decoded = jsonDecode(
+        await _api.watchLater(page: currentPage, pageSize: size),
+      );
+      return _libraryPage(decoded, 'list', currentPage, size);
+    } catch (_) {
+      return _emptyPage(currentPage);
+    }
+  }
+
+  @override
+  Future<FeedPage> loadHistory({int page = 1, int pageSize = 20}) async {
+    final int currentPage = page < 1 ? 1 : page;
+    final int size = pageSize < 1 ? 20 : pageSize;
+    int max = 0;
+    FeedPage result = FeedPage(
+      items: const <VideoCardModel>[],
+      page: currentPage,
+      hasMore: false,
+    );
+    try {
+      // History is cursor-based. Replaying from the first page keeps the
+      // repository stateless; ten pages is already a full TV-sized backlog.
+      for (int i = 1; i <= currentPage && i <= 10; i++) {
+        final Object? decoded = jsonDecode(
+          await _api.history(max: max, pageSize: size),
+        );
+        result = _libraryPage(decoded, 'list', currentPage, size);
+        if (!result.hasMore || i == currentPage) break;
+        final Object? data = decoded is Map ? decoded['data'] : null;
+        final Object? cursor = data is Map ? data['cursor'] : null;
+        max = _asInt(cursor is Map ? cursor['max'] : null);
+        if (max == 0) break;
+      }
+      return result;
+    } catch (_) {
+      return FeedPage(
+        items: const <VideoCardModel>[],
+        page: currentPage,
+        hasMore: false,
+      );
+    }
+  }
+
+  /// Shared decoder for the account-library endpoints: all three answer the
+  /// same `{code, data: {list|medias: ...}}` envelope with video-ish records.
+  FeedPage _libraryPage(Object? decoded, String key, int page, int pageSize) {
+    if (decoded is! Map || decoded['code'] != 0) {
+      return FeedPage(
+        items: const <VideoCardModel>[],
+        page: page,
+        hasMore: false,
+      );
+    }
+    final Object? data = decoded['data'];
+    final Object? raw = data is Map ? data[key] : null;
+    if (raw is! List) {
+      return FeedPage(
+        items: const <VideoCardModel>[],
+        page: page,
+        hasMore: false,
+      );
+    }
+    final List<VideoCardModel> cards = raw
+        .whereType<Map>()
+        .map(_libraryCard)
+        .where((VideoCardModel card) => card.id.isNotEmpty)
+        .toList(growable: false);
+    return FeedPage(
+      items: cards,
+      page: page,
+      hasMore: cards.length >= pageSize,
+    );
+  }
+
+  VideoCardModel _libraryCard(Map item) {
+    final Map owner = item['owner'] is Map ? item['owner'] as Map : const {};
+    final Map stat = item['stat'] is Map ? item['stat'] as Map : const {};
+    final Map history = item['history'] is Map
+        ? item['history'] as Map
+        : const {};
+    final String bvid = _asString(item['bvid']).isEmpty
+        ? _asString(history['bvid'])
+        : _asString(item['bvid']);
+    return VideoCardModel(
+      id: bvid,
+      title: _asString(item['title']),
+      coverUrl: _secureUrl(_asString(item['pic'], fallback: item['cover'])),
+      author: _asString(owner['name'], fallback: item['author_name']),
+      badge: _asString(item['badge']),
+      durationSeconds: _asInt(item['duration']),
+      viewCount: _asInt(stat['view']),
+      danmakuCount: _asInt(stat['danmaku']),
+    );
   }
 
   @override
@@ -355,14 +589,8 @@ class PiliRepositoryImpl implements PiliRepository {
     );
   }
 
-  FeedPage _mockCategoryPage(int rid, int page, int pageSize) {
-    final items = MockFeed.forCategory(rid, page: page, pageSize: pageSize);
-    return FeedPage(
-      items: items,
-      page: page,
-      hasMore: items.isNotEmpty && MockFeed.hasMore(page),
-    );
-  }
+  FeedPage _emptyPage(int page) =>
+      FeedPage(items: const <VideoCardModel>[], page: page, hasMore: false);
 
   VideoDetailModel _mockDetail(String bvid, List<VideoCardModel> related) {
     final card = MockFeed.findCard(bvid);
@@ -445,6 +673,20 @@ VideoCardModel _toVideoCard(PopularItem item) => VideoCardModel(
 /// Bilibili image hosts still answer over plain HTTP, which Android blocks.
 String _secureUrl(String url) =>
     url.startsWith('http://') ? 'https://${url.substring(7)}' : url;
+
+/// Account-library endpoints are decoded from raw JSON, so their scalar
+/// fields need the same tolerant casting the freezed models get for free.
+String _asString(Object? value, {Object? fallback}) {
+  if (value is String && value.isNotEmpty) return value;
+  if (fallback is String) return fallback;
+  return '';
+}
+
+int _asInt(Object? value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  return 0;
+}
 
 String _extractBadge(Object? value) {
   if (value is String) {

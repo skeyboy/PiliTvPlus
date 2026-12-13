@@ -31,6 +31,18 @@ enum LoginPollStatus {
   failed,
 }
 
+/// Result of refreshing a profile against `/x/web-interface/nav`.
+///
+/// [invalid] is only set when the endpoint explicitly reports a signed-out
+/// account. A network failure keeps the cached session instead of logging a
+/// user out because the TV lost Wi-Fi for a moment.
+class _ProfileRefresh {
+  const _ProfileRefresh(this.session, {this.invalid = false});
+
+  final AuthSession? session;
+  final bool invalid;
+}
+
 /// Result of [AuthRepository.pollLogin].
 class LoginPollOutcome {
   const LoginPollOutcome(this.status, {this.session});
@@ -84,10 +96,16 @@ class AuthRepositoryImpl implements AuthRepository {
     }
     _session = stored;
     _cookies.update(stored.cookieHeader);
-    final AuthSession? refreshed = await _refreshProfile(stored);
-    if (refreshed != null) {
-      _session = refreshed;
-      await _store.write(refreshed);
+    final _ProfileRefresh refreshed = await _refreshProfile(stored);
+    if (refreshed.invalid) {
+      // The cookie jar is rejected by the account endpoint: keep the guest
+      // state instead of spending every later request on a dead session.
+      await _dropSession();
+      return _session;
+    }
+    if (refreshed.session != null) {
+      _session = refreshed.session!;
+      await _store.write(_session);
     }
     return _session;
   }
@@ -143,9 +161,13 @@ class AuthRepositoryImpl implements AuthRepository {
             cookies: cookies,
           );
           _cookies.update(session.cookieHeader);
-          final AuthSession? refreshed = await _refreshProfile(session);
-          if (refreshed != null) {
-            session = refreshed;
+          final _ProfileRefresh refreshed = await _refreshProfile(session);
+          if (refreshed.invalid) {
+            await _dropSession();
+            return const LoginPollOutcome(LoginPollStatus.failed);
+          }
+          if (refreshed.session != null) {
+            session = refreshed.session!;
           }
           _session = session;
           await _store.write(session);
@@ -166,36 +188,52 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<AuthSession> signOut() async {
-    await _store.clear();
-    _cookies.clear();
-    _session = AuthSessionX.guest;
+    await _dropSession();
     return _session;
   }
 
+  Future<void> _dropSession() async {
+    await _store.clear();
+    _cookies.clear();
+    _session = AuthSessionX.guest;
+  }
+
   /// Reads display fields from `/x/web-interface/nav`.
-  Future<AuthSession?> _refreshProfile(AuthSession session) async {
+  Future<_ProfileRefresh> _refreshProfile(AuthSession session) async {
     try {
       final NavResponse response = await _api.nav();
       final NavData? data = response.data;
-      if (response.code != 0 || data == null || !data.isLogin) {
-        return null;
+      if (response.code != 0 || data == null) {
+        return const _ProfileRefresh(null);
       }
-      return session.copyWith(
-        isLogin: true,
-        mid: data.mid == 0 ? session.mid : data.mid,
-        uname: data.uname,
-        face: data.face.trim().isEmpty ? session.face : _secureUrl(data.face),
-        level: data.level,
-        experience: data.experience,
-        money: data.money,
-        vipStatus: data.vipStatus,
+      if (!data.isLogin) {
+        return const _ProfileRefresh(null, invalid: true);
+      }
+      return _ProfileRefresh(
+        session.copyWith(
+          isLogin: true,
+          mid: data.mid == 0 ? session.mid : data.mid,
+          uname: data.uname,
+          face: data.face.trim().isEmpty ? session.face : _secureUrl(data.face),
+          level: data.level,
+          experience: data.experience,
+          currentExp: data.currentExp,
+          nextExp: data.nextExp,
+          isSeniorMember: data.isSeniorMember,
+          money: data.money,
+          vipStatus: data.vipStatus,
+          vipType: data.vipType,
+        ),
       );
     } catch (_) {
-      return null;
+      return const _ProfileRefresh(null);
     }
   }
 
   /// Extracts the session cookies from the redirect URL returned on success.
+  ///
+  /// The redirect also carries `Expires` and `gourl`; only the real cookie jar
+  /// is kept so the replayed `Cookie` header stays valid.
   Map<String, String> _parseCookies(String url) {
     if (url.trim().isEmpty) {
       return const <String, String>{};
@@ -204,7 +242,7 @@ class AuthRepositoryImpl implements AuthRepository {
       final Map<String, String> query = Uri.parse(url).queryParameters;
       final Map<String, String> cookies = <String, String>{};
       for (final MapEntry<String, String> entry in query.entries) {
-        if (entry.key == 'gourl' || entry.value.isEmpty) {
+        if (!_cookieNames.contains(entry.key) || entry.value.isEmpty) {
           continue;
         }
         cookies[entry.key] = entry.value;
@@ -215,6 +253,15 @@ class AuthRepositoryImpl implements AuthRepository {
     }
   }
 }
+
+/// Cookie names the QR success redirect hands out.
+const Set<String> _cookieNames = <String>{
+  'SESSDATA',
+  'bili_jct',
+  'DedeUserID',
+  'DedeUserID__ckMd5',
+  'sid',
+};
 
 /// Bilibili avatar hosts still answer over plain HTTP, which Android blocks.
 String _secureUrl(String url) =>

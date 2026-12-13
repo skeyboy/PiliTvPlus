@@ -55,38 +55,6 @@ class _PiliApi implements PiliApi {
   }
 
   @override
-  Future<PopularResponse> categories({int page = 1, int pageSize = 50}) async {
-    final _extra = <String, dynamic>{};
-    final queryParameters = <String, dynamic>{r'pn': page, r'ps': pageSize};
-    final _headers = <String, dynamic>{
-      r'User-Agent':
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-      r'Referer': 'https://www.bilibili.com/',
-    };
-    _headers.removeWhere((k, v) => v == null);
-    const Map<String, dynamic>? _data = null;
-    final _options = _setStreamType<PopularResponse>(
-      Options(method: 'GET', headers: _headers, extra: _extra)
-          .compose(
-            _dio.options,
-            '/x/web-interface/popular',
-            queryParameters: queryParameters,
-            data: _data,
-          )
-          .copyWith(baseUrl: _combineBaseUrls(_dio.options.baseUrl, baseUrl)),
-    );
-    final _result = await _dio.fetch<Map<String, Object?>>(_options);
-    late PopularResponse _value;
-    try {
-      _value = PopularResponse.fromJson(_result.data!);
-    } on Object catch (e, s) {
-      errorLogger?.logError(e, s, _options, response: _result);
-      rethrow;
-    }
-    return _value;
-  }
-
-  @override
   Future<PopularResponse> recommend({int page = 1, int pageSize = 20}) async {
     final _extra = <String, dynamic>{};
     final queryParameters = <String, dynamic>{r'pn': page, r'ps': pageSize};
@@ -359,7 +327,7 @@ class _PiliApi implements PiliApi {
       Options(method: 'GET', headers: _headers, extra: _extra)
           .compose(
             _dio.options,
-            '/x/passport-login/web/qrcode/generate',
+            'https://passport.bilibili.com/x/passport-login/web/qrcode/generate',
             queryParameters: queryParameters,
             data: _data,
           )
@@ -391,7 +359,7 @@ class _PiliApi implements PiliApi {
       Options(method: 'GET', headers: _headers, extra: _extra)
           .compose(
             _dio.options,
-            '/x/passport-login/web/qrcode/poll',
+            'https://passport.bilibili.com/x/passport-login/web/qrcode/poll',
             queryParameters: queryParameters,
             data: _data,
           )
@@ -465,6 +433,150 @@ class _PiliApi implements PiliApi {
     late NavStatResponse _value;
     try {
       _value = NavStatResponse.fromJson(_result.data!);
+    } on Object catch (e, s) {
+      errorLogger?.logError(e, s, _options, response: _result);
+      rethrow;
+    }
+    return _value;
+  }
+
+  @override
+  Future<String> favFolders({
+    required int mid,
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    final _extra = <String, dynamic>{};
+    final queryParameters = <String, dynamic>{
+      r'up_mid': mid,
+      r'pn': page,
+      r'ps': pageSize,
+    };
+    final _headers = <String, dynamic>{
+      r'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      r'Referer': 'https://www.bilibili.com/',
+    };
+    _headers.removeWhere((k, v) => v == null);
+    const Map<String, dynamic>? _data = null;
+    final _options = _setStreamType<String>(
+      Options(method: 'GET', headers: _headers, extra: _extra)
+          .compose(
+            _dio.options,
+            '/x/v3/fav/folder/created/list',
+            queryParameters: queryParameters,
+            data: _data,
+          )
+          .copyWith(baseUrl: _combineBaseUrls(_dio.options.baseUrl, baseUrl)),
+    );
+    final _result = await _dio.fetch<String>(_options);
+    late String _value;
+    try {
+      _value = _result.data!;
+    } on Object catch (e, s) {
+      errorLogger?.logError(e, s, _options, response: _result);
+      rethrow;
+    }
+    return _value;
+  }
+
+  @override
+  Future<String> favResources({
+    required int mediaId,
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    final _extra = <String, dynamic>{};
+    final queryParameters = <String, dynamic>{
+      r'media_id': mediaId,
+      r'pn': page,
+      r'ps': pageSize,
+    };
+    final _headers = <String, dynamic>{
+      r'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      r'Referer': 'https://www.bilibili.com/',
+    };
+    _headers.removeWhere((k, v) => v == null);
+    const Map<String, dynamic>? _data = null;
+    final _options = _setStreamType<String>(
+      Options(method: 'GET', headers: _headers, extra: _extra)
+          .compose(
+            _dio.options,
+            '/x/v3/fav/resource/list',
+            queryParameters: queryParameters,
+            data: _data,
+          )
+          .copyWith(baseUrl: _combineBaseUrls(_dio.options.baseUrl, baseUrl)),
+    );
+    final _result = await _dio.fetch<String>(_options);
+    late String _value;
+    try {
+      _value = _result.data!;
+    } on Object catch (e, s) {
+      errorLogger?.logError(e, s, _options, response: _result);
+      rethrow;
+    }
+    return _value;
+  }
+
+  @override
+  Future<String> watchLater({int page = 1, int pageSize = 20}) async {
+    final _extra = <String, dynamic>{};
+    final queryParameters = <String, dynamic>{r'pn': page, r'ps': pageSize};
+    final _headers = <String, dynamic>{
+      r'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      r'Referer': 'https://www.bilibili.com/',
+    };
+    _headers.removeWhere((k, v) => v == null);
+    const Map<String, dynamic>? _data = null;
+    final _options = _setStreamType<String>(
+      Options(method: 'GET', headers: _headers, extra: _extra)
+          .compose(
+            _dio.options,
+            '/x/v2/history/toview/web',
+            queryParameters: queryParameters,
+            data: _data,
+          )
+          .copyWith(baseUrl: _combineBaseUrls(_dio.options.baseUrl, baseUrl)),
+    );
+    final _result = await _dio.fetch<String>(_options);
+    late String _value;
+    try {
+      _value = _result.data!;
+    } on Object catch (e, s) {
+      errorLogger?.logError(e, s, _options, response: _result);
+      rethrow;
+    }
+    return _value;
+  }
+
+  @override
+  Future<String> history({int max = 0, int pageSize = 20}) async {
+    final _extra = <String, dynamic>{};
+    final queryParameters = <String, dynamic>{r'max': max, r'ps': pageSize};
+    final _headers = <String, dynamic>{
+      r'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      r'Referer': 'https://www.bilibili.com/',
+    };
+    _headers.removeWhere((k, v) => v == null);
+    const Map<String, dynamic>? _data = null;
+    final _options = _setStreamType<String>(
+      Options(method: 'GET', headers: _headers, extra: _extra)
+          .compose(
+            _dio.options,
+            '/x/web-interface/history/cursor',
+            queryParameters: queryParameters,
+            data: _data,
+          )
+          .copyWith(baseUrl: _combineBaseUrls(_dio.options.baseUrl, baseUrl)),
+    );
+    final _result = await _dio.fetch<String>(_options);
+    late String _value;
+    try {
+      _value = _result.data!;
     } on Object catch (e, s) {
       errorLogger?.logError(e, s, _options, response: _result);
       rethrow;
