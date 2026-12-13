@@ -136,7 +136,7 @@ final class LoginQrNotifierProvider
   }
 }
 
-String _$loginQrNotifierHash() => r'd07ef05156fabe8b8a5e78202e50323200e767df';
+String _$loginQrNotifierHash() => r'2ec1b16dbbb4cd53de989d8fb9b46585d826cda6';
 
 /// QR sign-in controller: creates the handshake and polls it every 2 seconds.
 ///

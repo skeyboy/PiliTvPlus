@@ -13,6 +13,7 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_riverpod: ^3.5.0
+  auto_route: ^11.2.0
   qr_flutter: ^4.1.0
 
   pili_tv_core:
@@ -28,3 +29,5 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   riverpod_generator: ^4.0.10
+  build_runner: ^2.16.2
+  auto_route_generator: ^10.7.0

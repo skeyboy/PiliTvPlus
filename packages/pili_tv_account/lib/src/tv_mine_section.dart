@@ -3,13 +3,15 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pili_tv_core/pili_tv_core.dart';
 import 'package:pili_tv_data/pili_tv_data.dart';
 import 'package:pili_tv_focus/pili_tv_focus.dart';
 import 'package:pili_tv_ui/pili_tv_ui.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
+import 'auth/auth_controller.dart';
+import 'auth/auth_labels.dart';
 import 'providers/auth_providers.dart';
 import 'providers/nav_stat_provider.dart';
 import 'providers/user_library_provider.dart';
@@ -59,9 +61,6 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
 
   int _selected = 0;
 
-  /// Whether the QR panel currently covers the preview area.
-  bool _loginOpen = false;
-
   final FocusNode _favoritesNode = FocusNode(debugLabel: 'TvMine-favorites');
   final FocusNode _watchLaterNode = FocusNode(debugLabel: 'TvMine-watchLater');
   final FocusNode _historyNode = FocusNode(debugLabel: 'TvMine-history');
@@ -72,8 +71,6 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     debugLabel: 'TvMine-loginButton',
   );
   final FocusNode _statsNode = FocusNode(debugLabel: 'TvMine-stats');
-  final FocusNode _refreshNode = FocusNode(debugLabel: 'TvMine-refreshQr');
-  final FocusNode _backNode = FocusNode(debugLabel: 'TvMine-back');
 
   /// Caller-owned first cell of the right-hand grid; the rail entries hand
   /// focus to it directly instead of trusting D-pad geometry.
@@ -95,8 +92,6 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     _loginNode.dispose();
     _loginButtonNode.dispose();
     _statsNode.dispose();
-    _refreshNode.dispose();
-    _backNode.dispose();
     _gridFirstNode.dispose();
     _folderBackNode.dispose();
     _retryNode.dispose();
@@ -117,7 +112,7 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
       : '切换后回到首页/分区页即生效';
 
   /// QR-flow labels that the shared slang catalog does not cover yet.
-  _AccountLabels get _labels => _AccountLabels(_isEnglish);
+  AuthLabels get _labels => AuthLabels.current();
 
   List<_MineEntry> get _destinations => <_MineEntry>[
     _MineEntry(
@@ -149,58 +144,52 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   @override
   Widget build(BuildContext context) {
     final AuthSession session = ref.watch(authSessionProvider);
-    final LoginQrState qrState = ref.watch(loginQrProvider);
     final List<_MineEntry> destinations = _destinations;
 
-    // A successful poll flips the session; close the panel on the next frame
-    // so the header and the settings view are already rebuilt underneath.
-    if (_loginOpen && session.isLogin) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _finishLogin());
-    }
-
-    return TvBackScope(
-      onBack: () {
-        if (_loginOpen) {
-          _closeLogin();
-          return true;
-        }
-        if (_selected == 0 && _activeFolder != null) {
-          _closeFolder();
-          return true;
-        }
-        return false;
-      },
-      child: FocusTraversalGroup(
-        child: DecoratedBox(
-          decoration: const BoxDecoration(color: TvPalette.background),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              TvSpacing.lg,
-              TvSpacing.md,
-              TvSpacing.lg,
-              TvSpacing.md,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                _buildHeader(session),
-                const SizedBox(height: TvSpacing.sm),
-                _buildStats(session),
-                const SizedBox(height: TvSpacing.md),
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      SizedBox(
-                        width: _railWidth,
-                        child: _buildEntries(session),
-                      ),
-                      const SizedBox(width: TvSpacing.md),
-                      Expanded(child: _buildPreview(destinations, qrState)),
-                    ],
+    return TvPageRoot(
+      child: TvBackScope(
+        onBack: () {
+          if (_selected == 0 && _activeFolder != null) {
+            _closeFolder();
+            return true;
+          }
+          return false;
+        },
+        child: FocusTraversalGroup(
+          // Material, not a plain box: the page is a root route with no Scaffold
+          // above it, and `Text` without a Material ancestor inherits the debug
+          // fallback style (white text with an underline).
+          child: Material(
+            color: TvPalette.background,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                TvSpacing.lg,
+                TvSpacing.md,
+                TvSpacing.lg,
+                TvSpacing.md,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _buildHeader(session),
+                  const SizedBox(height: TvSpacing.sm),
+                  _buildStats(session),
+                  const SizedBox(height: TvSpacing.md),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        SizedBox(
+                          width: _railWidth,
+                          child: _buildEntries(session),
+                        ),
+                        const SizedBox(width: TvSpacing.md),
+                        Expanded(child: _buildPreview(destinations)),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -274,7 +263,8 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
           const SizedBox(width: TvSpacing.md),
           TvFocusable(
             focusNode: _loginButtonNode,
-            onActivate: _openLogin,
+            autofocus: true,
+            onActivate: () => unawaited(_requireSignIn()),
             child: Container(
               constraints: _minTarget,
               alignment: Alignment.center,
@@ -328,7 +318,7 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
 
     return TvFocusable(
       focusNode: _loginNode,
-      onActivate: _openLogin,
+      onActivate: () => unawaited(_requireSignIn()),
       child: SizedBox(
         width: _avatarSize,
         child: Column(
@@ -564,13 +554,48 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   // Left rail
   // ---------------------------------------------------------------------------
 
-  Widget _buildEntries(AuthSession session) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: <Widget>[
-      for (int i = 0; i < _destinations.length; i++) _buildEntry(i),
-      if (session.isLogin) _buildSignOutEntry(),
-    ],
+  /// Vertical rail of destinations.
+  ///
+  /// Up/Down are handled here instead of by geometry: the preview pane sits to
+  /// the right *and* below the rail, so a geometric "down" from 我的收藏 lands
+  /// on the folder grid and the remote never reaches 稍后再看 at all. Right
+  /// hands over to the pane, which is what a two-pane TV page promises.
+  Widget _buildEntries(AuthSession session) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: (_, KeyEvent event) => _handleRailKey(event, session),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (int i = 0; i < _destinations.length; i++) _buildEntry(i, session),
+        if (session.isLogin) _buildSignOutEntry(),
+      ],
+    ),
   );
+
+  KeyEventResult _handleRailKey(KeyEvent event, AuthSession session) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final List<FocusNode> order = <FocusNode>[
+      for (int i = 0; i < _destinations.length; i++) _nodeForDestination(i),
+      if (session.isLogin) _signOutNode,
+    ];
+    final FocusNode? primary = FocusManager.instance.primaryFocus;
+    final int index = order.indexOf(primary ?? _favoritesNode);
+    if (index < 0) return KeyEventResult.ignored;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowDown:
+        if (index + 1 < order.length) order[index + 1].requestFocus();
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.arrowUp:
+        if (index > 0) order[index - 1].requestFocus();
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.arrowRight:
+        _focusPreview();
+        return KeyEventResult.handled;
+      default:
+        return KeyEventResult.ignored;
+    }
+  }
 
   FocusNode _nodeForDestination(int index) => switch (index) {
     0 => _favoritesNode,
@@ -579,7 +604,7 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     _ => _settingsNode,
   };
 
-  Widget _buildEntry(int index) {
+  Widget _buildEntry(int index, AuthSession session) {
     final _MineEntry entry = _destinations[index];
     final bool selected = _selected == index;
 
@@ -587,7 +612,11 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
       padding: const EdgeInsets.only(bottom: TvSpacing.sm),
       child: TvFocusable(
         focusNode: _nodeForDestination(index),
-        onActivate: () => _select(index),
+        // The page is a root route: nothing hands it focus, so the rail claims
+        // the remote itself. Autofocus, not a post-frame request, so the scope
+        // is claimed before TvEnvironment's own first-target pick.
+        autofocus: index == 0 && session.isLogin,
+        onActivate: () => unawaited(_enter(index)),
         onFocusChanged: (bool focused) {
           if (focused) _select(index);
         },
@@ -692,14 +721,16 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   // Right pane
   // ---------------------------------------------------------------------------
 
-  Widget _buildPreview(List<_MineEntry> destinations, LoginQrState qrState) {
-    if (_loginOpen) {
-      return _buildLoginPanel(qrState);
-    }
-    if (_selected == _settingsIndex) {
-      return _buildSettingsPreview();
-    }
-    return _buildLibraryPreview(destinations[_selected]);
+  Widget _buildPreview(List<_MineEntry> destinations) {
+    // A left-edge miss inside the pane (first column of the grid, the "back to
+    // folders" button) returns the remote to the rail it came from.
+    final Widget pane = _selected == _settingsIndex
+        ? _buildSettingsPreview()
+        : _buildLibraryPreview(destinations[_selected]);
+    return TvPaneBoundary(
+      onExitLeft: () => _nodeForDestination(_selected).requestFocus(),
+      child: pane,
+    );
   }
 
   /// Real account-library content: favourites, watch later and history.
@@ -747,7 +778,7 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
           _panelButton(
             node: _gridFirstNode,
             label: t.mine.login,
-            onActivate: _openLogin,
+            onActivate: () => unawaited(_requireSignIn()),
           ),
         ],
       ),
@@ -1199,257 +1230,19 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   }
 
   // ---------------------------------------------------------------------------
-  // QR sign-in panel
-  // ---------------------------------------------------------------------------
-
-  Widget _buildLoginPanel(LoginQrState qrState) => _panel(
-    child: Padding(
-      padding: const EdgeInsets.all(TvSpacing.lg),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          _buildQrTile(qrState),
-          const SizedBox(width: TvSpacing.lg),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  _labels.loginTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: TvPalette.onBackground,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: TvSpacing.xs),
-                Text(
-                  _labels.loginHint,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: TvPalette.onBackgroundMuted,
-                    fontSize: 14,
-                  ),
-                ),
-                const SizedBox(height: TvSpacing.md),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: _buildStatusLine(qrState),
-                  ),
-                ),
-                const SizedBox(height: TvSpacing.md),
-                // Wrap, not Row: the two min-width buttons can be a hair wider
-                // than a short panel, and a 0.1px row overflow turns into a
-                // visible debug stripe on the TV.
-                Wrap(
-                  spacing: TvSpacing.md,
-                  runSpacing: TvSpacing.sm,
-                  children: <Widget>[
-                    _buildPanelButton(
-                      node: _refreshNode,
-                      label: _labels.refresh,
-                      onActivate: () => unawaited(
-                        ref.read(loginQrProvider.notifier).refresh(),
-                      ),
-                    ),
-                    _buildPanelButton(
-                      node: _backNode,
-                      label: _labels.back,
-                      onActivate: _closeLogin,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  /// White QR tile; keeps a stable size while the handshake is loading or
-  /// when the code expired (the code itself is dimmed behind a badge).
-  Widget _buildQrTile(LoginQrState qrState) {
-    final LoginQrData? qr = qrState.qr;
-    final bool expired = qrState.status == LoginQrStatus.expired;
-    return Container(
-      width: 208,
-      height: 208,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: qr == null
-          ? Center(
-              child: qrState.status == LoginQrStatus.loading
-                  ? const SizedBox(
-                      width: 28,
-                      height: 28,
-                      child: CircularProgressIndicator(strokeWidth: 3),
-                    )
-                  : const Icon(
-                      Icons.qr_code_2,
-                      size: 96,
-                      color: TvPalette.outline,
-                    ),
-            )
-          : Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                Opacity(
-                  opacity: expired ? 0.2 : 1,
-                  child: QrImageView(
-                    data: qr.url,
-                    size: 192,
-                    backgroundColor: Colors.white,
-                    padding: const EdgeInsets.all(8),
-                  ),
-                ),
-                if (expired)
-                  Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: TvSpacing.md,
-                        vertical: TvSpacing.sm,
-                      ),
-                      decoration: BoxDecoration(
-                        color: TvPalette.surfaceRaised,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        _labels.expiredShort,
-                        style: const TextStyle(
-                          color: TvPalette.onBackground,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-    );
-  }
-
-  Widget _buildStatusLine(LoginQrState qrState) {
-    final (
-      IconData icon,
-      Color color,
-      String message,
-    ) = switch (qrState.status) {
-      LoginQrStatus.idle || LoginQrStatus.loading => (
-        Icons.hourglass_top,
-        TvPalette.onBackgroundMuted,
-        t.common.loading,
-      ),
-      LoginQrStatus.ready => (
-        Icons.qr_code_scanner,
-        TvPalette.secondary,
-        _labels.waiting,
-      ),
-      LoginQrStatus.scanned => (
-        Icons.phonelink_ring,
-        TvPalette.primary,
-        _labels.scanned,
-      ),
-      LoginQrStatus.expired => (
-        Icons.timer_off_outlined,
-        TvPalette.error,
-        _labels.expired,
-      ),
-      LoginQrStatus.failed => (
-        Icons.error_outline,
-        TvPalette.error,
-        _labels.failed,
-      ),
-    };
-
-    return Row(
-      children: <Widget>[
-        Icon(icon, size: 22, color: color),
-        const SizedBox(width: TvSpacing.sm),
-        Expanded(
-          child: Text(
-            message,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: color, fontSize: 16),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPanelButton({
-    required FocusNode node,
-    required String label,
-    required VoidCallback onActivate,
-  }) => TvFocusable(
-    focusNode: node,
-    onActivate: onActivate,
-    child: Container(
-      constraints: _minTarget,
-      alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(
-        horizontal: TvSpacing.md,
-        vertical: TvSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: TvPalette.surfaceRaised,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: TvPalette.outline),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: TvPalette.onBackground,
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    ),
-  );
-
-  // ---------------------------------------------------------------------------
   // Behaviour
   // ---------------------------------------------------------------------------
 
-  void _openLogin() {
-    if (_loginOpen) return;
-    setState(() => _loginOpen = true);
-    unawaited(ref.read(loginQrProvider.notifier).start());
-    // Focus can only be moved after the panel exists in the tree.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _refreshNode.requestFocus();
-    });
-  }
-
-  void _closeLogin() {
-    ref.read(loginQrProvider.notifier).cancel();
-    if (_loginOpen) {
-      setState(() => _loginOpen = false);
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      // The login button only exists while signed out.
-      if (ref.read(authSessionProvider).isLogin) {
-        _focusPreview();
-      } else {
-        _loginNode.requestFocus();
-      }
-    });
-  }
-
-  void _finishLogin() {
-    if (!mounted || !_loginOpen) return;
-    // Stay on the destination the user opened the panel from: after signing in
-    // from 收藏 the folders are already there, so jumping to 设置 would hide
-    // the very content the login was for.
-    setState(() => _loginOpen = false);
+  /// Global gate for anything that needs an account.
+  ///
+  /// The sign-in page is a root route owned by the account package, so every
+  /// caller — a like, a favourite, the account centre — gets the same flow and
+  /// simply continues when it resolves `true`.
+  Future<void> _requireSignIn() async {
+    final bool ok = await ref
+        .read(authControllerProvider)
+        .ensureSignedIn(context);
+    if (!mounted || !ok) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focusPreview();
     });
@@ -1457,11 +1250,21 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
 
   /// Focuses the first target of the active preview pane.
   ///
-  /// Falls back to the account entry when the pane currently shows a status
-  /// placeholder (loading / empty / error), whose only target is the rail.
+  /// The pane changes shape (folder grid, folder contents, status placeholder,
+  /// guest prompt), so the target is the first node that actually exists. When
+  /// none does — loading or an empty folder — the remote simply stays on the
+  /// rail, which is the only thing there is to press.
   void _focusPreview() {
-    final bool hasGrid = _gridFirstNode.context != null;
-    (hasGrid ? _gridFirstNode : _settingsNode).requestFocus();
+    for (final FocusNode node in <FocusNode>[
+      _gridFirstNode,
+      _folderBackNode,
+      _retryNode,
+      _loginButtonNode,
+    ]) {
+      if (node.context == null) continue;
+      node.requestFocus();
+      return;
+    }
   }
 
   Future<void> _signOut() async {
@@ -1487,12 +1290,25 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     TvLayoutSettings.gridColumns.value = columns;
   }
 
+  /// Moving the remote only previews an entry.
+  ///
+  /// The sign-in gate hangs off [TvFocusable.onActivate], not off focus: a
+  /// focus-driven gate reopened the QR page the moment a cancelled attempt
+  /// handed focus back to the same entry, so 取消 could never be undone.
   void _select(int index) {
     if (_selected == index && _activeFolder == null) return;
     setState(() {
       _selected = index;
       _activeFolder = null;
     });
+  }
+
+  /// Confirms the rail entry: the account-library entries need a session, so
+  /// they run the global gate first and continue into the pane when it clears.
+  Future<void> _enter(int index) async {
+    _select(index);
+    if (index >= _settingsIndex) return;
+    if (!ref.read(authControllerProvider).isLogin) await _requireSignIn();
   }
 
   void _openFolder(UserFolder folder) {
@@ -1509,42 +1325,4 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
       if (mounted) _gridFirstNode.requestFocus();
     });
   }
-}
-
-/// QR-flow labels missing from the shared slang catalog, kept locale-aware
-/// instead of touching core translations.
-class _AccountLabels {
-  const _AccountLabels(this.zh);
-
-  final bool zh;
-
-  String get account => zh ? '我的账号' : 'My account';
-  String get loginTitle => zh ? '扫码登录' : 'Scan to sign in';
-  String get loginHint =>
-      zh ? '使用「哔哩哔哩」手机客户端扫描二维码' : 'Scan the code with the Bilibili app';
-  String get waiting => zh ? '等待扫码' : 'Waiting for your scan';
-  String get scanned => zh ? '已扫码，请在手机上确认' : 'Scanned — confirm on your phone';
-  String get expired => zh ? '二维码已失效，请刷新' : 'QR code expired — refresh it';
-  String get expiredShort => zh ? '已失效' : 'Expired';
-  String get failed => zh ? '登录失败，请重试' : 'Sign-in failed — try again';
-  String get refresh => zh ? '刷新二维码' : 'Refresh QR code';
-  String get back => zh ? '返回' : 'Back';
-  String get signOut => zh ? '退出登录' : 'Sign out';
-  String get tapToLogin => zh ? '点击登录' : 'Sign in';
-  String get following => zh ? '关注' : 'Following';
-  String get follower => zh ? '粉丝' : 'Fans';
-  String get experience => zh ? '经验' : 'Experience';
-  String get coins => zh ? '硬币' : 'Coins';
-  String get vip => zh ? '大会员' : 'VIP';
-  String get refreshStats => zh ? '刷新' : 'Refresh';
-  String get favorites => zh ? '我的收藏' : 'Favourites';
-  String get favoritesHint => zh ? '收藏夹与视频' : 'Folders and videos';
-  String get watchLater => zh ? '稍后再看' : 'Watch later';
-  String get watchLaterHint => zh ? '稍后再看列表' : 'Your watch-later list';
-  String get history => zh ? '观看历史' : 'History';
-  String get historyHint => zh ? '最近观看的视频' : 'Recently watched videos';
-  String get libraryLoginHint => zh ? '登录后查看' : 'Sign in to see your list';
-  String get noFolders => zh ? '还没有收藏夹' : 'No folders yet';
-  String get videos => zh ? '个视频' : 'videos';
-  String get backToFolders => zh ? '返回收藏夹' : 'Folders';
 }

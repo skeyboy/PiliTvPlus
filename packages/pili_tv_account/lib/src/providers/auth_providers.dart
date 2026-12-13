@@ -114,7 +114,10 @@ class LoginQrNotifier extends _$LoginQrNotifier {
     final LoginQrData? qr = await getIt<AuthRepository>().createLoginQr();
     if (!ref.mounted || generation != _generation) return;
     if (qr == null || qr.url.trim().isEmpty || qr.qrcodeKey.trim().isEmpty) {
-      state = const LoginQrState(status: LoginQrStatus.failed);
+      state = const LoginQrState(
+        status: LoginQrStatus.failed,
+        message: '二维码接口未返回可用数据',
+      );
       return;
     }
     state = LoginQrState(status: LoginQrStatus.ready, qr: qr);
@@ -170,7 +173,13 @@ class LoginQrNotifier extends _$LoginQrNotifier {
           state = LoginQrState(status: LoginQrStatus.expired, qr: qr);
         case LoginPollStatus.failed:
           _stopTimer();
-          state = LoginQrState(status: LoginQrStatus.failed, qr: qr);
+          state = LoginQrState(
+            status: LoginQrStatus.failed,
+            qr: qr,
+            // Repository diagnostics ("poll code=…", "Cookie 被拒绝") are the
+            // only way to tell why a confirmed scan ended in a failure.
+            message: outcome.reason,
+          );
       }
     } finally {
       _polling = false;
