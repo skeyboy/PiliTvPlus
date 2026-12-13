@@ -2,6 +2,7 @@ import 'package:injectable/injectable.dart';
 
 import '../api/pili_api.dart';
 import '../auth/auth_session_store.dart';
+import '../auth/login_ticket.dart';
 import '../auth/session_cookies.dart';
 import '../models/auth_session.dart';
 import '../models/login_poll_data.dart';
@@ -45,10 +46,16 @@ class _ProfileRefresh {
 
 /// Result of [AuthRepository.pollLogin].
 class LoginPollOutcome {
-  const LoginPollOutcome(this.status, {this.session});
+  const LoginPollOutcome(this.status, {this.session, this.reason});
 
   final LoginPollStatus status;
   final AuthSession? session;
+
+  /// Short diagnostic for a [LoginPollStatus.failed] answer.
+  ///
+  /// Surfaced in the QR panel: a silent "Sign-in failed" gives no way to tell
+  /// a rejected cookie apart from a network hiccup on a TV without a console.
+  final String? reason;
 }
 
 /// QR-code based account login plus session persistence.
@@ -75,11 +82,12 @@ abstract class AuthRepository {
 
 @LazySingleton(as: AuthRepository)
 class AuthRepositoryImpl implements AuthRepository {
-  AuthRepositoryImpl(this._api, this._store, this._cookies);
+  AuthRepositoryImpl(this._api, this._store, this._cookies, this._tickets);
 
   final PiliApi _api;
   final AuthSessionStore _store;
   final SessionCookies _cookies;
+  final LoginTicketResolver _tickets;
 
   AuthSession _session = AuthSessionX.guest;
 
@@ -151,9 +159,14 @@ class AuthRepositoryImpl implements AuthRepository {
       }
       switch (data.code) {
         case 0:
-          final Map<String, String> cookies = _parseCookies(data.url);
+          // The payload is a `crossDomain?ticket=…` redirect, not a cookie jar:
+          // following it is what sets SESSDATA (see [LoginTicketResolver]).
+          final Map<String, String> cookies = await _tickets.exchange(data.url);
           if (cookies.isEmpty) {
-            return const LoginPollOutcome(LoginPollStatus.failed);
+            return LoginPollOutcome(
+              LoginPollStatus.failed,
+              reason: '确认成功，但 ticket 未换到 Cookie：${data.url}',
+            );
           }
           AuthSession session = AuthSession(
             isLogin: true,
@@ -161,10 +174,20 @@ class AuthRepositoryImpl implements AuthRepository {
             cookies: cookies,
           );
           _cookies.update(session.cookieHeader);
-          final _ProfileRefresh refreshed = await _refreshProfile(session);
+          _ProfileRefresh refreshed = await _refreshProfile(session);
+          if (refreshed.invalid) {
+            // Right after a confirmed scan the cookie can need one more beat
+            // to become valid on the account endpoint; a single retry costs
+            // 400ms and removes a whole class of false failures.
+            await Future<void>.delayed(const Duration(milliseconds: 400));
+            refreshed = await _refreshProfile(session);
+          }
           if (refreshed.invalid) {
             await _dropSession();
-            return const LoginPollOutcome(LoginPollStatus.failed);
+            return const LoginPollOutcome(
+              LoginPollStatus.failed,
+              reason: '账号接口拒绝了这个 Cookie（SESSDATA 无效）',
+            );
           }
           if (refreshed.session != null) {
             session = refreshed.session!;
@@ -179,10 +202,17 @@ class AuthRepositoryImpl implements AuthRepository {
         case 86038:
           return const LoginPollOutcome(LoginPollStatus.expired);
         default:
-          return const LoginPollOutcome(LoginPollStatus.failed);
+          return LoginPollOutcome(
+            LoginPollStatus.failed,
+            reason: 'poll code=${data.code}'
+                '${data.message.trim().isEmpty ? '' : ' ${data.message}'}',
+          );
       }
-    } catch (_) {
-      return const LoginPollOutcome(LoginPollStatus.failed);
+    } catch (error) {
+      return LoginPollOutcome(
+        LoginPollStatus.failed,
+        reason: 'poll 请求异常: $error',
+      );
     }
   }
 
@@ -229,39 +259,7 @@ class AuthRepositoryImpl implements AuthRepository {
       return const _ProfileRefresh(null);
     }
   }
-
-  /// Extracts the session cookies from the redirect URL returned on success.
-  ///
-  /// The redirect also carries `Expires` and `gourl`; only the real cookie jar
-  /// is kept so the replayed `Cookie` header stays valid.
-  Map<String, String> _parseCookies(String url) {
-    if (url.trim().isEmpty) {
-      return const <String, String>{};
-    }
-    try {
-      final Map<String, String> query = Uri.parse(url).queryParameters;
-      final Map<String, String> cookies = <String, String>{};
-      for (final MapEntry<String, String> entry in query.entries) {
-        if (!_cookieNames.contains(entry.key) || entry.value.isEmpty) {
-          continue;
-        }
-        cookies[entry.key] = entry.value;
-      }
-      return cookies;
-    } catch (_) {
-      return const <String, String>{};
-    }
-  }
 }
-
-/// Cookie names the QR success redirect hands out.
-const Set<String> _cookieNames = <String>{
-  'SESSDATA',
-  'bili_jct',
-  'DedeUserID',
-  'DedeUserID__ckMd5',
-  'sid',
-};
 
 /// Bilibili avatar hosts still answer over plain HTTP, which Android blocks.
 String _secureUrl(String url) =>

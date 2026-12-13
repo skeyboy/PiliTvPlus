@@ -443,6 +443,10 @@ class PiliRepositoryImpl implements PiliRepository {
 
   VideoCardModel _libraryCard(Map item) {
     final Map owner = item['owner'] is Map ? item['owner'] as Map : const {};
+    // `fav/resource/list` names the uploader `upper`, `history` uses
+    // `author_name` and the watch-later list uses `owner`; all three end up in
+    // the same grid, which used to show "未知UP主" for favourites.
+    final Map upper = item['upper'] is Map ? item['upper'] as Map : const {};
     final Map stat = item['stat'] is Map ? item['stat'] as Map : const {};
     final Map history = item['history'] is Map
         ? item['history'] as Map
@@ -454,7 +458,10 @@ class PiliRepositoryImpl implements PiliRepository {
       id: bvid,
       title: _asString(item['title']),
       coverUrl: _secureUrl(_asString(item['pic'], fallback: item['cover'])),
-      author: _asString(owner['name'], fallback: item['author_name']),
+      author: _asString(
+        owner['name'],
+        fallback: _asString(upper['name'], fallback: item['author_name']),
+      ),
       badge: _asString(item['badge']),
       durationSeconds: _asInt(item['duration']),
       viewCount: _asInt(stat['view']),

@@ -188,8 +188,9 @@ void main() {
   test('account library endpoints decode the shared video envelope', () async {
     api.favFoldersJson =
         '{"code":0,"data":{"list":[{"id":9,"title":"合集","cover":"http://x/a.jpg","media_count":3}]}}';
+    // `fav/resource/list` names the uploader `upper`, not `owner`.
     api.favResourcesJson =
-        '{"code":0,"data":{"medias":[{"bvid":"BV1","title":"视频","pic":"http://x/b.jpg","owner":{"name":"UP"},"stat":{"view":12},"duration":60}]}}';
+        '{"code":0,"data":{"medias":[{"bvid":"BV1","title":"视频","pic":"http://x/b.jpg","upper":{"name":"UP"},"stat":{"view":12},"duration":60}]}}';
     api.watchLaterJson =
         '{"code":0,"data":{"list":[{"bvid":"BV2","title":"稍后","pic":"//x/c.jpg","owner":{"name":"UP2"}}]}}';
     api.historyJson =

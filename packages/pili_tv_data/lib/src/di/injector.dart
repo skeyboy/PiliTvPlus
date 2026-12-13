@@ -6,6 +6,7 @@ import 'package:pili_tv_core/pili_tv_core.dart' show getIt;
 
 import '../api/pili_api.dart';
 import '../api/pili_constants.dart';
+import '../auth/login_ticket.dart';
 import '../auth/session_cookies.dart';
 import '../network/retry_interceptor.dart';
 
@@ -73,4 +74,8 @@ abstract class PiliDataModule {
 
   @lazySingleton
   PiliApi piliApi(Dio dio) => PiliApi(dio);
+
+  /// Exchanges the QR `crossDomain?ticket=…` redirect for session cookies.
+  @lazySingleton
+  LoginTicketResolver loginTicketResolver(Dio dio) => LoginTicketResolver(dio);
 }
