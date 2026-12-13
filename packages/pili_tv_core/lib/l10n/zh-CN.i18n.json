@@ -17,7 +17,15 @@
     "game": "游戏",
     "knowledge": "知识",
     "music": "音乐",
-    "life": "生活"
+    "life": "生活",
+    "dance": "舞蹈",
+    "tech": "科技",
+    "food": "美食",
+    "kichiku": "鬼畜",
+    "fashion": "时尚",
+    "news": "资讯",
+    "entertainment": "娱乐",
+    "film": "影视"
   },
   "common": {
     "search": "搜索",

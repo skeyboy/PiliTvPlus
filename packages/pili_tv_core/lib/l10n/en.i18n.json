@@ -17,7 +17,15 @@
     "game": "Gaming",
     "knowledge": "Knowledge",
     "music": "Music",
-    "life": "Lifestyle"
+    "life": "Lifestyle",
+    "dance": "Dance",
+    "tech": "Tech",
+    "food": "Food",
+    "kichiku": "Remix",
+    "fashion": "Fashion",
+    "news": "News",
+    "entertainment": "Entertainment",
+    "film": "Film & TV"
   },
   "common": {
     "search": "Search",

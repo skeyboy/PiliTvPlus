@@ -81,6 +81,14 @@ class _Translations$categories$zh_CN extends Translations$categories$en {
 	@override String get knowledge => '知识';
 	@override String get music => '音乐';
 	@override String get life => '生活';
+	@override String get dance => '舞蹈';
+	@override String get tech => '科技';
+	@override String get food => '美食';
+	@override String get kichiku => '鬼畜';
+	@override String get fashion => '时尚';
+	@override String get news => '资讯';
+	@override String get entertainment => '娱乐';
+	@override String get film => '影视';
 }
 
 // Path: common
@@ -214,6 +222,14 @@ extension on TranslationsZhCn {
 			'categories.knowledge' => '知识',
 			'categories.music' => '音乐',
 			'categories.life' => '生活',
+			'categories.dance' => '舞蹈',
+			'categories.tech' => '科技',
+			'categories.food' => '美食',
+			'categories.kichiku' => '鬼畜',
+			'categories.fashion' => '时尚',
+			'categories.news' => '资讯',
+			'categories.entertainment' => '娱乐',
+			'categories.film' => '影视',
 			'common.search' => '搜索',
 			'common.loading' => '加载中...',
 			'common.error' => '加载失败',

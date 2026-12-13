@@ -116,6 +116,30 @@ class Translations$categories$en {
 
 	/// en: 'Lifestyle'
 	String get life => 'Lifestyle';
+
+	/// en: 'Dance'
+	String get dance => 'Dance';
+
+	/// en: 'Tech'
+	String get tech => 'Tech';
+
+	/// en: 'Food'
+	String get food => 'Food';
+
+	/// en: 'Remix'
+	String get kichiku => 'Remix';
+
+	/// en: 'Fashion'
+	String get fashion => 'Fashion';
+
+	/// en: 'News'
+	String get news => 'News';
+
+	/// en: 'Entertainment'
+	String get entertainment => 'Entertainment';
+
+	/// en: 'Film & TV'
+	String get film => 'Film & TV';
 }
 
 // Path: common
@@ -316,6 +340,14 @@ extension on Translations {
 			'categories.knowledge' => 'Knowledge',
 			'categories.music' => 'Music',
 			'categories.life' => 'Lifestyle',
+			'categories.dance' => 'Dance',
+			'categories.tech' => 'Tech',
+			'categories.food' => 'Food',
+			'categories.kichiku' => 'Remix',
+			'categories.fashion' => 'Fashion',
+			'categories.news' => 'News',
+			'categories.entertainment' => 'Entertainment',
+			'categories.film' => 'Film & TV',
 			'common.search' => 'Search',
 			'common.loading' => 'Loading...',
 			'common.error' => 'Something went wrong',
