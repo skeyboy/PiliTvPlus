@@ -58,6 +58,12 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATE_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    // Release builds are split per ABI (32-bit TV boxes are
+                    // common); the updater must download the matching APK.
+                    "abi" -> result.success(
+                        Build.SUPPORTED_ABIS.firstOrNull() ?: Build.CPU_ABI
+                    )
+
                     "canInstallApk" -> result.success(
                         Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
                             packageManager.canRequestPackageInstalls()

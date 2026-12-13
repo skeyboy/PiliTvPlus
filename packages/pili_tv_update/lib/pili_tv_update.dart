@@ -5,7 +5,7 @@
 /// paths, permission bridging and release parsing stay private.
 library;
 
-export 'src/release_info.dart' show TvRelease;
+export 'src/release_info.dart' show TvApkAsset, TvRelease;
 export 'src/update_controller.dart'
     show UpdateController, UpdatePhase, UpdateState, updateControllerProvider;
 export 'src/update_dialog.dart' show UpdateDialog, showUpdateDialog;

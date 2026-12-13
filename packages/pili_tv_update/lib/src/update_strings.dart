@@ -14,10 +14,15 @@ abstract final class UpdateStrings {
   static String get upToDate => _zh ? '已是最新版本' : 'You are up to date';
   static String get currentVersion => _zh ? '当前版本' : 'Current version';
   static String get latestVersion => _zh ? '最新版本' : 'Latest version';
+  static String get packageType => _zh ? '安装包' : 'Package';
+  static String get universal => _zh ? '通用' : 'Universal';
   static String get releaseNotes => _zh ? '更新日志' : 'Release notes';
   static String get noNotes => _zh ? '本次更新暂无说明。' : 'No release notes provided.';
   static String get noApk =>
       _zh ? '该版本未提供 APK，请前往发布页下载。' : 'No APK asset for this release. Open the release page.';
+  static String get noCompatibleApk => _zh
+      ? '该版本没有适用于本设备的安装包，请前往发布页选择对应架构。'
+      : 'No APK matches this device. Open the release page and pick the right ABI.';
   static String get download => _zh ? '立即更新' : 'Download & update';
   static String get downloadAgain => _zh ? '重新下载' : 'Retry download';
   static String get later => _zh ? '稍后再说' : 'Later';

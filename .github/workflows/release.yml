@@ -60,21 +60,36 @@ jobs:
         working-directory: apps/tv
         run: flutter pub get
 
-      - name: Build release APK
+      # TV boxes are a mix of 32-bit (armeabi-v7a) and 64-bit (arm64-v8a).
+      # Splitting per ABI keeps each package far smaller than the universal
+      # APK, and the updater downloads the one matching `Build.SUPPORTED_ABIS`.
+      - name: Build split release APKs
         working-directory: apps/tv
-        run: flutter build apk --release
+        run: |
+          flutter build apk --release \
+            --split-per-abi \
+            --target-platform android-arm,android-arm64
 
-      - name: Stage APK and release notes
+      - name: Stage APKs and release notes
         env:
           REF_NAME: ${{ github.ref_name }}
         run: |
           mkdir -p dist
-          cp apps/tv/build/app/outputs/flutter-apk/app-release.apk "dist/PiliTvPlus-${REF_NAME}.apk"
+          for abi in armeabi-v7a arm64-v8a; do
+            src="apps/tv/build/app/outputs/flutter-apk/app-${abi}-release.apk"
+            test -f "$src"
+            cp "$src" "dist/PiliTvPlus-${REF_NAME}-${abi}.apk"
+          done
           PREVIOUS_TAG=$(git tag --sort=-version:refname | grep -v "^${REF_NAME}$" | head -n 1 || true)
           python3 .github/scripts/release_notes.py \
             --version "$REF_NAME" \
             --since "$PREVIOUS_TAG" \
             --output dist/RELEASE_NOTES.md
+          {
+            echo ""
+            echo "### APK 产物"
+            ls -lh dist/*.apk | awk '{print "- " $9 ": " $5}'
+          } >> "$GITHUB_STEP_SUMMARY"
           cat dist/RELEASE_NOTES.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact

@@ -69,6 +69,13 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
                   label: UpdateStrings.latestVersion,
                   value: release.version,
                 ),
+                if (state.apk != null) ...<Widget>[
+                  const SizedBox(height: TvSpacing.xs),
+                  _Line(
+                    label: UpdateStrings.packageType,
+                    value: state.apk!.abi ?? UpdateStrings.universal,
+                  ),
+                ],
                 const SizedBox(height: TvSpacing.sm),
               ],
               if (state.phase == UpdatePhase.needPermission) ...<Widget>[
@@ -174,6 +181,12 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
                     UpdateStrings.noApk,
                     style: TextStyle(color: TvPalette.error),
                   ),
+                ] else if (release != null && state.apk == null) ...<Widget>[
+                  const SizedBox(height: TvSpacing.md),
+                  Text(
+                    UpdateStrings.noCompatibleApk,
+                    style: TextStyle(color: TvPalette.error),
+                  ),
                 ],
               ],
               if (state.phase == UpdatePhase.needPermission &&
@@ -199,13 +212,13 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
     switch (state.phase) {
       case UpdatePhase.available:
         return <Widget>[
-          if (release != null && release.hasApk)
+          if (state.apk != null)
             ElevatedButton(
               autofocus: true,
               onPressed: controller.download,
               child: Text(UpdateStrings.download),
             ),
-          if (release != null && !release.hasApk)
+          if (release != null && state.apk == null)
             ElevatedButton(
               autofocus: true,
               onPressed: () => _openReleasePage(release),
@@ -256,7 +269,7 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
         return <Widget>[
           TextButton(
             autofocus: true,
-            onPressed: release != null && release.hasApk
+            onPressed: state.apk != null
                 ? controller.download
                 : controller.check,
             child: Text(UpdateStrings.retry),

@@ -27,6 +27,7 @@ class UpdateState {
   const UpdateState({
     this.phase = UpdatePhase.idle,
     this.release,
+    this.apk,
     this.progress = 0,
     this.received = 0,
     this.total = 0,
@@ -36,6 +37,10 @@ class UpdateState {
 
   final UpdatePhase phase;
   final TvRelease? release;
+
+  /// Asset matching this device's ABI; `null` when the release has no
+  /// installable package for it.
+  final TvApkAsset? apk;
   final int progress;
   final int received;
   final int total;
@@ -45,17 +50,20 @@ class UpdateState {
   UpdateState copyWith({
     UpdatePhase? phase,
     TvRelease? release,
+    TvApkAsset? apk,
     int? progress,
     int? received,
     int? total,
     String? apkPath,
     String? message,
     bool clearRelease = false,
+    bool clearApk = false,
     bool clearApkPath = false,
     bool clearMessage = false,
   }) => UpdateState(
     phase: phase ?? this.phase,
     release: clearRelease ? null : (release ?? this.release),
+    apk: clearApk ? null : (apk ?? this.apk),
     progress: progress ?? this.progress,
     received: received ?? this.received,
     total: total ?? this.total,
@@ -133,16 +141,26 @@ class UpdateController extends Notifier<UpdateState> {
         state = UpdateState(phase: UpdatePhase.upToDate, release: release);
         return;
       }
-      state = UpdateState(phase: UpdatePhase.available, release: release);
+
+      // Split builds: pick the asset that matches this TV, never the first
+      // APK in the release (a 32-bit box cannot install arm64-v8a).
+      final String? abi = await UpdatePlatform.deviceAbi();
+      if (!ref.mounted) return;
+      state = UpdateState(
+        phase: UpdatePhase.available,
+        release: release,
+        apk: release.apkForAbi(abi),
+      );
     } finally {
       _busy = false;
     }
   }
 
-  /// Downloads the selected APK into an app-private directory.
+  /// Downloads the ABI-matched APK into an app-private directory.
   Future<void> download() async {
     final TvRelease? release = state.release;
-    if (release == null || !release.hasApk || _busy) return;
+    final TvApkAsset? apk = state.apk;
+    if (release == null || apk == null || _busy) return;
     _busy = true;
     state = state.copyWith(
       phase: UpdatePhase.downloading,
@@ -159,7 +177,8 @@ class UpdateController extends Notifier<UpdateState> {
       final String directory =
           (await getApplicationSupportDirectory()).path;
       final String path = await ref.read(updateRepositoryProvider).downloadApk(
-        release,
+        release: release,
+        apk: apk,
         directory: directory,
         cancelToken: token,
         onProgress: (int received, int total) {

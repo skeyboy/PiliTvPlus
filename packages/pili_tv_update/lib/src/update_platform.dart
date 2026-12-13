@@ -14,6 +14,29 @@ abstract final class UpdatePlatform {
 
   static bool get isAndroid => !kIsWeb && Platform.isAndroid;
 
+  static String? _cachedAbi;
+
+  /// Primary ABI of this device, as reported by the Android host.
+  ///
+  /// TV boxes are split between 32-bit (`armeabi-v7a`) and 64-bit
+  /// (`arm64-v8a`) builds, and a package built for the other ABI cannot be
+  /// installed. Returns `null` on non-Android hosts or when the probe fails,
+  /// in which case only a universal APK is accepted.
+  static Future<String?> deviceAbi() async {
+    if (!isAndroid) return null;
+    final String? cached = _cachedAbi;
+    if (cached != null && cached.isNotEmpty) return cached;
+    try {
+      final String? abi = await _channel.invokeMethod<String>('abi');
+      if (abi != null && abi.isNotEmpty) _cachedAbi = abi;
+      return abi;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   /// Whether the system currently allows this app to install an APK.
   ///
   /// Returns `false` on non-Android hosts and when the channel is missing, so

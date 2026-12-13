@@ -3,6 +3,19 @@
 本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的组织方式，按「新增 / 优化 / Bug 修复」分类。
 GitHub Release 的正文由 `.github/scripts/release_notes.py` 从本文件对应版本段落自动生成，并附上按同类规则归组的提交明细。
 
+## 0.1.2
+
+### 新增
+- 按设备 ABI 区分的安装包：Release 同时提供 `armeabi-v7a`（32 位）与 `arm64-v8a`（64 位）两个 APK。
+- 更新弹窗显示当前设备匹配的包类型；更新器按 `Build.SUPPORTED_ABIS` 自动选择对应安装包。
+
+### 优化
+- APK 改为按 ABI 拆分构建：32 位约 29.9MB、64 位约 33.0MB，原通用包约 98MB。
+- 下载文件名带 ABI 后缀，避免不同架构的同版本包互相覆盖。
+
+### Bug 修复
+- 分架构发布下不再默认取第一个 APK，避免 32 位电视下载 64 位包后安装失败。
+
 ## 0.1.1
 
 ### 新增

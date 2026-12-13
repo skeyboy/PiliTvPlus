@@ -69,14 +69,17 @@ class UpdateRepository {
   /// No storage permission is needed: `directory` is app-private, which is
   /// visible to the package installer through open_filex's FileProvider on
   /// every supported Android version.
-  Future<String> downloadApk(
-    TvRelease release, {
+  Future<String> downloadApk({
+    required TvRelease release,
+    required TvApkAsset apk,
     required String directory,
     required void Function(int received, int total) onProgress,
     CancelToken? cancelToken,
   }) async {
-    final String url = release.apkUrl!;
-    final String target = '$directory/pili-tv-${release.version}.apk';
+    final String url = apk.url;
+    final String abiSuffix = apk.abi == null ? '' : '-${apk.abi}';
+    final String target =
+        '$directory/pili-tv-${release.version}$abiSuffix.apk';
     // A failed download stays as `.part` and never looks like a finished one.
     final String partial = '$target.part';
 
@@ -102,7 +105,7 @@ class UpdateRepository {
       await downloaded.delete();
       throw const FileSystemException('downloaded APK is empty');
     }
-    final int? expected = release.apkSize;
+    final int? expected = apk.size;
     if (expected != null && expected > 0 && actualSize != expected) {
       await downloaded.delete();
       throw FileSystemException(

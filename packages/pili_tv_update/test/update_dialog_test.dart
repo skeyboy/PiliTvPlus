@@ -8,12 +8,18 @@ import 'package:pili_tv_update/pili_tv_update.dart';
 /// Seeds the dialog with a release whose body uses Markdown headings/lists.
 class _SeededController extends UpdateController {
   @override
-  UpdateState build() => UpdateState(
+  UpdateState build() => const UpdateState(
     phase: UpdatePhase.available,
     release: TvRelease(
-      version: '0.1.1',
+      version: '0.1.2',
       notes: '### Added\n- version update module',
       htmlUrl: 'https://example.com/release',
+    ),
+    apk: TvApkAsset(
+      name: 'PiliTvPlus-v0.1.2-arm64-v8a.apk',
+      url: 'https://example.com/arm64.apk',
+      size: 1024,
+      abi: 'arm64-v8a',
     ),
   );
 }
@@ -39,5 +45,6 @@ void main() {
     expect(find.textContaining('version update module'), findsOneWidget);
     expect(find.textContaining('###'), findsNothing);
     expect(find.byType(MarkdownBody), findsOneWidget);
+    expect(find.text('arm64-v8a'), findsOneWidget);
   });
 }
