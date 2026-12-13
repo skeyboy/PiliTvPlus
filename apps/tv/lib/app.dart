@@ -4,6 +4,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pili_tv_account/pili_tv_account.dart';
 import 'package:pili_tv_core/pili_tv_core.dart';
 import 'package:pili_tv_data/pili_tv_data.dart';
 import 'package:pili_tv_detail/pili_tv_detail.dart';
@@ -31,9 +32,15 @@ class AppRouter extends RootStackRouter {
         // Home owns a second nested router for its four feeds.
         ...homeRoutes,
         AutoRoute(path: 'category/:rid', page: TvCategoryFeedRoute.page),
-        AutoRoute(path: 'mine', page: TvMineRoute.page),
       ],
     ),
+    // The account centre is a page of its own, not a shell tab: selecting
+    // "我的" covers the shell instead of replacing the content pane, so it keeps
+    // its own back stack and never leaves a region half-highlighted.
+    AutoRoute(path: '/mine', page: TvMineRoute.page),
+    // Global QR sign-in. Pushed by `AuthController.ensureSignedIn`, i.e. by any
+    // action that needs an account.
+    ...authRoutes,
     // Detail is a root route on purpose: no sidebar stays mounted next to it.
     ...detailRoutes,
     AutoRoute(path: '/coming-soon', page: PlaceholderRoute.page),
@@ -130,14 +137,15 @@ class _TvShellPageState extends ConsumerState<TvShellPage> {
   final GlobalKey<TvShellState> _shellKey = GlobalKey<TvShellState>();
   GlobalKey<AutoTabsRouterState> _tabsKey = GlobalKey<AutoTabsRouterState>();
 
-  /// Destination order: home, the region feeds, then the account centre.
-  /// Built from the very same list that builds the sidebar sections.
+  /// Destination order: home then the region feeds.
+  ///
+  /// The account centre is **not** a tab: it is pushed as its own page (see
+  /// [AppRouter]), so the rail keeps one fewer destination than it shows.
   List<PageRouteInfo> _destinations(List<CategorySection> sections) =>
       <PageRouteInfo>[
         const TvHomeRoute(),
         for (final CategorySection section in sections)
           TvCategoryFeedRoute(rid: section.rid),
-        const TvMineRoute(),
       ];
 
   List<TvShellSection> _sections(
@@ -205,6 +213,15 @@ class _TvShellPageState extends ConsumerState<TvShellPage> {
   void _noteActive(int index) =>
       _activeDestination = destinationAt(index, _categorySections);
 
+  /// Opens the account centre as a fresh full page.
+  ///
+  /// A root push (not a tab switch) keeps the previous region exactly where it
+  /// was, and Back returns the user to it without a rebuild.
+  void _openAccount() {
+    _shellKey.currentState?.clearBackdrop();
+    context.router.root.push(const TvMineRoute());
+  }
+
   @override
   Widget build(BuildContext context) {
     final Translations t = Translations.of(context);
@@ -220,9 +237,10 @@ class _TvShellPageState extends ConsumerState<TvShellPage> {
     return AutoTabsRouter(
       key: _tabsKey,
       routes: _destinations(sections),
+      // Tabs are home + regions; "mine" is no longer an index here.
       homeIndex: indexFor(_activeDestination, sections).clamp(
         0,
-        sections.length + 1,
+        sections.length,
       ),
       lazyLoad: true,
       duration: Duration.zero,
@@ -232,6 +250,7 @@ class _TvShellPageState extends ConsumerState<TvShellPage> {
         shellKey: _shellKey,
         onSearchActivated: _showSearchHint,
         onActiveChanged: _noteActive,
+        onOpenAccount: _openAccount,
       ),
     );
   }
@@ -245,6 +264,7 @@ class _TabsShellView extends StatelessWidget {
     required this.shellKey,
     required this.onSearchActivated,
     required this.onActiveChanged,
+    required this.onOpenAccount,
   });
 
   final List<TvShellSection> sections;
@@ -253,14 +273,22 @@ class _TabsShellView extends StatelessWidget {
   final VoidCallback onSearchActivated;
   final ValueChanged<int> onActiveChanged;
 
+  /// Pushes the account page; the rail entry that triggers it is not a tab.
+  final VoidCallback onOpenAccount;
+
   @override
   Widget build(BuildContext context) {
     final TabsRouter tabsRouter = AutoTabsRouter.of(context, watch: true);
     final int count = sections.length;
     final int activeIndex = tabsRouter.activeIndex.clamp(0, count - 1);
+    // The account entry is always the last rail section and never a tab.
+    final int accountIndex = count - 1;
 
     void select(int index) {
       if (index < 0 || index >= count) return;
+      // Focusing the account entry must not steal the tab selection; it only
+      // previews nothing, and activating it pushes a page.
+      if (index == accountIndex) return;
       shellKey.currentState?.clearBackdrop();
       onActiveChanged(index);
       tabsRouter.setActiveIndex(index);
@@ -271,6 +299,10 @@ class _TabsShellView extends StatelessWidget {
       selectedIndex: activeIndex,
       onSelect: select,
       onActivate: (int index) {
+        if (index == accountIndex) {
+          onOpenAccount();
+          return;
+        }
         select(index);
         shellKey.currentState?.focusContentPane();
       },

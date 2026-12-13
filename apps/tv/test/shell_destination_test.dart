@@ -8,11 +8,12 @@ void main() {
   ];
 
   group('destinationAt', () {
-    test('index zero is home and the tail is mine', () {
+    test('index zero is home and out-of-range indexes fall back to home', () {
       final List<CategorySection> list = sections(<int>[13, 1]);
 
       expect(destinationAt(0, list).kind, 'home');
-      expect(destinationAt(3, list).kind, 'mine');
+      // The account centre is a pushed page now, so nothing maps to 'mine'.
+      expect(destinationAt(3, list).kind, 'home');
     });
 
     test('category identity follows the region at that index', () {
@@ -24,11 +25,13 @@ void main() {
   });
 
   group('indexFor', () {
-    test('home and mine stay pinned on either side of the regions', () {
+    test('home stays pinned before the regions', () {
       final List<CategorySection> list = sections(<int>[13, 1, 23]);
 
       expect(indexFor((kind: 'home', rid: null), list), 0);
-      expect(indexFor((kind: 'mine', rid: null), list), 4);
+      // 'mine' is no longer a tab; it resolves to home so a stale destination
+      // can never point the tab router at a non-existent index.
+      expect(indexFor((kind: 'mine', rid: null), list), 0);
     });
 
     test('a surviving region is found after reordering', () {

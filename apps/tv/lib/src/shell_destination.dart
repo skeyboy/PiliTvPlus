@@ -10,6 +10,10 @@ import 'package:pili_tv_data/pili_tv_data.dart';
 typedef ShellDestination = ({String kind, int? rid});
 
 /// Reads the destination at [index] from the current [sections] list.
+///
+/// Only reachable tab indexes are meaningful: the account centre is a pushed
+/// page (not a tab), so anything past the regions falls back to home instead of
+/// pretending to be a destination the router can activate.
 ShellDestination destinationAt(
   int index,
   List<CategorySection> sections,
@@ -19,7 +23,7 @@ ShellDestination destinationAt(
   if (categoryIndex < sections.length) {
     return (kind: 'category', rid: sections[categoryIndex].rid);
   }
-  return (kind: 'mine', rid: null);
+  return (kind: 'home', rid: null);
 }
 
 /// Maps a destination identity back to an index in a possibly changed list.
@@ -34,7 +38,9 @@ int indexFor(
     case 'home':
       return 0;
     case 'mine':
-      return sections.length + 1;
+      // Both pinned entries are outside the tab list now: the account centre is
+      // a pushed page, so any stale 'mine' destination resolves to home.
+      return 0;
     default:
       if (destination.rid == null) return 0;
       final int index = sections.indexWhere(
