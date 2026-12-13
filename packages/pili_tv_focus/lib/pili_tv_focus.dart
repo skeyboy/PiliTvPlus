@@ -7,4 +7,5 @@ export 'src/environment.dart';
 export 'src/focusable.dart';
 export 'src/grid.dart';
 export 'src/navigation.dart';
+export 'src/page_root.dart';
 export 'src/pane_boundary.dart';
