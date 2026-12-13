@@ -2,8 +2,11 @@ package com.pilitvplus.pili_tv
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -47,10 +50,45 @@ class MainActivity : FlutterActivity() {
                     result.error("device_info_failed", error.message, null)
                 }
             }
+
+        // Self-update only needs one runtime decision: whether the system
+        // currently allows this app to install an APK. Android 8+ gates it
+        // behind the "install unknown apps" switch, which must be changed by
+        // the user in Settings — there is no runtime prompt for it.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "canInstallApk" -> result.success(
+                        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                            packageManager.canRequestPackageInstalls()
+                    )
+
+                    "openInstallSettings" -> {
+                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:$packageName")
+                            )
+                        } else {
+                            Intent(Settings.ACTION_SECURITY_SETTINGS)
+                        }
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        try {
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (error: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     private companion object {
         const val DEVICE_CHANNEL = "pili_tv/device"
+        const val UPDATE_CHANNEL = "pili_tv/update"
         const val BYTES_PER_MB = 1024L * 1024L
     }
 }

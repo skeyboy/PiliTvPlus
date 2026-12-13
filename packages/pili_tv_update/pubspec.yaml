@@ -1,0 +1,27 @@
+name: pili_tv_update
+resolution: workspace
+description: GitHub Releases based self-update (check, download, install) for PiliTvPlus.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.11.0
+  flutter: ">=3.41.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  dio: ^5.9.0
+  flutter_markdown: ^0.7.7
+  flutter_riverpod: ^3.3.2
+  open_filex: ^4.7.0
+  package_info_plus: ^10.2.2
+  path_provider: ^2.1.6
+  shared_preferences: ^2.5.3
+  url_launcher: ^6.3.2
+  pili_tv_core:
+    path: ../pili_tv_core
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

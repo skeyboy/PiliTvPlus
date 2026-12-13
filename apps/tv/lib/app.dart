@@ -1,5 +1,7 @@
 import 'app.gr.dart';
 
+import 'dart:async';
+
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -11,6 +13,7 @@ import 'package:pili_tv_detail/pili_tv_detail.dart';
 import 'package:pili_tv_focus/pili_tv_focus.dart';
 import 'package:pili_tv_home/pili_tv_home.dart';
 import 'package:pili_tv_shell/pili_tv_shell.dart';
+import 'package:pili_tv_update/pili_tv_update.dart';
 
 import 'src/section_pages.dart';
 import 'src/shell_destination.dart';
@@ -137,6 +140,33 @@ class _TvShellPageState extends ConsumerState<TvShellPage> {
   final GlobalKey<TvShellState> _shellKey = GlobalKey<TvShellState>();
   GlobalKey<AutoTabsRouterState> _tabsKey = GlobalKey<AutoTabsRouterState>();
 
+  /// The prompt is offered once per app run; dismissing it never re-opens it.
+  bool _updatePromptShown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Silent, throttled check. The shell is the initial route, so its context
+    // is a safe place to show the resulting dialog.
+    unawaited(ref.read(updateControllerProvider.notifier).checkOnStartup());
+  }
+
+  /// Presents the update prompt on the first frame where a release is known.
+  ///
+  /// Two entry points are needed: the check may finish before this widget is
+  /// built (first branch), or while it is already mounted (the listener).
+  void _maybeOfferUpdate(UpdateState state) {
+    if (_updatePromptShown ||
+        state.phase != UpdatePhase.available ||
+        state.release == null) {
+      return;
+    }
+    _updatePromptShown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(showUpdateDialog(context));
+    });
+  }
+
   /// Destination order: home then the region feeds.
   ///
   /// The account centre is **not** a tab: it is pushed as its own page (see
@@ -225,6 +255,11 @@ class _TvShellPageState extends ConsumerState<TvShellPage> {
   @override
   Widget build(BuildContext context) {
     final Translations t = Translations.of(context);
+    _maybeOfferUpdate(ref.read(updateControllerProvider));
+    ref.listen<UpdateState>(
+      updateControllerProvider,
+      (_, UpdateState next) => _maybeOfferUpdate(next),
+    );
     final List<CategorySection> sections = _resolveSections(
       dedupeCategorySections(
         ref.watch(categorySectionsProvider).value ?? const <CategorySection>[],

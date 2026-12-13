@@ -2,7 +2,7 @@ name: pili_tv
 resolution: workspace
 description: PiliTvPlus TV application entry point.
 publish_to: none
-version: 0.1.0+1
+version: 0.1.1+2
 
 environment:
   sdk: ^3.11.0
@@ -39,6 +39,8 @@ dependencies:
     path: ../../packages/pili_tv_account
   pili_tv_comment:
     path: ../../packages/pili_tv_comment
+  pili_tv_update:
+    path: ../../packages/pili_tv_update
 
 dev_dependencies:
   flutter_test:
