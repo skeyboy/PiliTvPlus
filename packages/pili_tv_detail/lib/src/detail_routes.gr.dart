@@ -145,3 +145,19 @@ class TvDetailRelatedRoute extends _i3.PageRouteInfo<void> {
     },
   );
 }
+
+/// generated route for
+/// [_i1.TvDetailSeasonPage]
+class TvDetailSeasonRoute extends _i3.PageRouteInfo<void> {
+  const TvDetailSeasonRoute({List<_i3.PageRouteInfo>? children})
+    : super(TvDetailSeasonRoute.name, initialChildren: children);
+
+  static const String name = 'TvDetailSeasonRoute';
+
+  static _i3.PageInfo page = _i3.PageInfo(
+    name,
+    builder: (data) {
+      return const _i1.TvDetailSeasonPage();
+    },
+  );
+}

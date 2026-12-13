@@ -1,5 +1,6 @@
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:auto_route/auto_route.dart';
@@ -39,10 +40,26 @@ abstract class TvDetailHost {
 
   Widget buildEpisodes(BuildContext context);
   Widget buildFullscreen({required VoidCallback onToggleFullscreen});
+
+  /// Toggles the fullscreen episode sheet.
+  ///
+  /// Bound to the player's "Episodes" control and to the remote's Menu key:
+  /// one press shows the season, the next hides it.
+  void toggleEpisodeSheet();
+
+  /// Closes the sheet if it is open.
+  ///
+  /// Returns true when a sheet was actually dismissed, so the fullscreen
+  /// section's Back handler can swallow that Back instead of popping the
+  /// whole fullscreen route.
+  bool closeEpisodeSheet();
 }
 
-/// The two parallel panes on the right of the detail page.
-enum DetailTab { comments, related }
+/// The three parallel panes on the right of the detail page.
+///
+/// [season] comes first so a video with a UP-owner collection lands on its
+/// episode list; videos without one show an empty state there.
+enum DetailTab { season, related, comments }
 
 /// Makes [TvDetailHost] visible to the nested `AutoRouter` pages.
 class TvDetailHostScope extends InheritedWidget {
@@ -98,7 +115,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
   /// Keep the related column readable without shrinking the preview.
   /// Narrower than before so the picture can run wider edge-to-edge.
   static const double _relatedPanelWidth = 380;
-  static const double _relatedPanelRatio = 0.26;
+  static const double _relatedPanelRatio = 0.28;
   static const double _relatedColumnTextHeight = 82;
   static const int _hostPanelMax = 12;
   static const double _metaStripHeight = 28;
@@ -122,8 +139,34 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
   /// placeholder node that could not be seen or left again).
   final FocusNode _relatedFocusNode = FocusNode(debugLabel: 'TvDetail-related');
 
+  /// First episode chip in the related pane when a season is present. The tab
+  /// rail's ArrowDown lands here so the remote enters the episode list first.
+  final FocusNode _episodesFocusNode = FocusNode(
+    debugLabel: 'TvDetail-episodes',
+  );
+
   /// Keeps the two-pane tab rail focusable from either side.
   final TvChoiceRailController _tabRailController = TvChoiceRailController();
+
+  /// Right-pane scrolls; reset to the top when the video changes so a new
+  /// season never inherits the previous video's scrolled position.
+  final ScrollController _relatedScroll = ScrollController();
+  final ScrollController _seasonScroll = ScrollController();
+
+  /// Fullscreen episode sheet state. The player's "Episodes" control / Menu
+  /// key asks the host to set [_showEpisodeSheet]; the sheet is a focusable
+  /// overlay that consumes Back before the fullscreen route can pop.
+  bool _showEpisodeSheet = false;
+  final FocusNode _sheetEntryNode = FocusNode(debugLabel: 'TvDetail-sheet');
+
+  /// Rebuilt per open with an `initialScrollOffset` pointing at the playing
+  /// episode. A season can be 600+ parts, so the row that should take focus is
+  /// usually *outside* the built window — jumping after the fact would race
+  /// the focus request against a list that has not laid out yet.
+  ScrollController? _sheetScroll;
+
+  /// Fixed row pitch of the sheet list, used to compute that offset.
+  static const double _sheetItemExtent = 46;
 
   /// The video on screen. Starts at the route argument and changes when the
   /// user picks something from either list on this page.
@@ -148,6 +191,17 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
   /// Playback lives in the page state so toggling fullscreen re-parents the
   /// same texture instead of restarting from the first frame.
   TvPlaybackController? _playback;
+
+  /// The detail video [_playback] was created for. A season episode switch
+  /// reuses the same controller and only swaps its stream, so this stays at
+  /// the detail bvid while [_playingBvid] advances. [_ensurePlayback] keys on
+  /// this field: rebuilding for any other reason must not reset an in-place
+  /// episode switch back to the season's first video.
+  String? _playbackDetailBvid;
+
+  /// The part actually loaded in the player. Equal to [_bvid] until the user
+  /// picks another episode of the season (or auto-play advances).
+  String _playingBvid = '';
 
   /// Last detail snapshot, kept so section pages can render loading/error
   /// states without watching the provider themselves.
@@ -178,6 +232,11 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     _fullscreenFocusNode.dispose();
     _commentsFocusNode.dispose();
     _relatedFocusNode.dispose();
+    _episodesFocusNode.dispose();
+    _relatedScroll.dispose();
+    _seasonScroll.dispose();
+    _sheetEntryNode.dispose();
+    _sheetScroll?.dispose();
     _playback?.dispose();
     super.dispose();
   }
@@ -209,17 +268,88 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
   }
 
   /// Swaps the video in place, keeping a resume point for the one being left.
-  void _switchTo(String bvid, {bool recordHistory = true}) {
+  ///
+  /// [saveResume] is false when the current video just finished: its position
+  /// sits at the very end, and saving that would make a later visit resume at
+  /// the last frame (and immediately re-trigger completion).
+  void _switchTo(
+    String bvid, {
+    bool recordHistory = true,
+    bool saveResume = true,
+  }) {
     if (!mounted || bvid.isEmpty || bvid == _bvid) return;
     final TvPlaybackController? current = _playback;
     if (current != null) {
-      if (current.isReady) _resumeAt[current.bvid] = current.position;
+      if (saveResume && current.isReady) {
+        _resumeAt[current.bvid] = current.position;
+      }
       current.pause();
     }
     setState(() {
       if (recordHistory) _history.add(_bvid);
       _bvid = bvid;
+      // The old season's episode list means nothing for the new video; drop
+      // the fullscreen sheet instead of leaving it bound to stale parts.
+      _showEpisodeSheet = false;
     });
+    // The pane is rebuilt with the new model; start its episode list at the
+    // top. Post-frame because the scroll view may be detached during build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_relatedScroll.hasClients) _relatedScroll.jumpTo(0);
+      if (_seasonScroll.hasClients) _seasonScroll.jumpTo(0);
+    });
+  }
+
+  /// One-click episode switch: replace the stream behind the *existing*
+  /// player, without changing the detail route, re-fetching the detail, or
+  /// re-parenting/rebuilding the video texture.
+  ///
+  /// This is deliberately not [_switchTo]: the season stays mounted and only
+  /// [_playingBvid] moves, so the episode strip keeps its state and the remote
+  /// never sees a blank frame from a fresh mpv session.
+  void _switchEpisode(
+    VideoSeasonEpisode episode, {
+    bool fromCompletion = false,
+  }) {
+    final TvPlaybackController? playback = _playback;
+    final String bvid = episode.bvid.trim();
+    if (!mounted || playback == null || bvid.isEmpty) return;
+    if (episode.cid <= 0) return;
+    // The same part is already loaded and the user just tapped it again.
+    if (!fromCompletion && bvid == _playingBvid) return;
+    // Leaving a part that has not finished keeps its resume point; a finished
+    // one sits at the very end and must restart from zero when revisited.
+    if (!fromCompletion && playback.isReady) {
+      _resumeAt[playback.bvid] = playback.position;
+    }
+    if (fromCompletion) _resumeAt.remove(bvid);
+    final Duration startAt = _resumeAt[bvid] ?? Duration.zero;
+    setState(() => _playingBvid = bvid);
+    unawaited(
+      playback.switchSource(bvid: bvid, cid: episode.cid, startAt: startAt),
+    );
+  }
+
+  /// Auto-advance one episode of the current season.
+  ///
+  /// Called by the player at end-of-stream. Guarded twice: a stale callback
+  /// from a controller that was already replaced/paused must not switch, and a
+  /// video that is not part of a season (or is its last episode) just stops.
+  void _handleCompleted(
+    TvPlaybackController controller,
+    VideoDetailModel model,
+  ) {
+    if (!mounted) return;
+    if (!identical(_playback, controller)) return;
+    if (model.bvid != _bvid) return;
+    final String? nextBvid = nextEpisodeBvid(model.episodes, _playingBvid);
+    if (nextBvid == null || nextBvid == _playingBvid) return;
+    final VideoSeasonEpisode next = model.episodes.firstWhere(
+      (VideoSeasonEpisode episode) => episode.bvid == nextBvid,
+      orElse: () => VideoSeasonEpisode(bvid: nextBvid),
+    );
+    _switchEpisode(next, fromCompletion: true);
   }
 
   /// Full-bleed playback used by the nested fullscreen section.
@@ -234,21 +364,160 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     if (model == null || playback == null) {
       return const Scaffold(backgroundColor: Color(0xFF000000));
     }
+    // A single-part video has nothing to pick from: hiding the control beats
+    // opening an empty sheet from the menu key.
+    final bool hasSeason = model.episodes.length > 1;
     return Scaffold(
       backgroundColor: const Color(0xFF000000),
-      body: TvVideoPlayer(
-        controller: playback,
-        posterUrl: model.coverUrl,
-        title: model.title,
-        fullscreen: true,
-        // The inline page keeps its own node; this page has to claim the remote
-        // as soon as it mounts, otherwise no node is focused and every key
-        // (including ArrowDown onto the control bar) goes nowhere.
-        autofocus: true,
-        primaryFocusNode: _fullscreenFocusNode,
-        onToggleFullscreen: onToggleFullscreen,
+      body: Stack(
+        children: <Widget>[
+          Positioned.fill(
+            child: TvVideoPlayer(
+              controller: playback,
+              posterUrl: _playingCover(model),
+              title: _playingTitle(model),
+              fullscreen: true,
+              // The inline page keeps its own node; this page has to claim the
+              // remote as soon as it mounts, otherwise no node is focused and
+              // every key (including ArrowDown onto the control bar) goes
+              // nowhere.
+              autofocus: true,
+              primaryFocusNode: _fullscreenFocusNode,
+              onToggleFullscreen: onToggleFullscreen,
+              onToggleEpisodes: hasSeason ? toggleEpisodeSheet : null,
+              overlayOpen: _showEpisodeSheet,
+            ),
+          ),
+          if (_showEpisodeSheet && hasSeason)
+            Positioned.fill(
+              child: _buildEpisodeSheet(model),
+            ),
+        ],
       ),
     );
+  }
+
+  /// Fullscreen episode sheet: a right-hand overlay that keeps the picture
+  /// visible on the left while the remote browses the season. Picking a row
+  /// switches the stream in place and dismisses the sheet, so playback
+  /// continues without a route change.
+  Widget _buildEpisodeSheet(VideoDetailModel model) {
+    final List<VideoSeasonEpisode> episodes = model.episodes;
+    final Size size = MediaQuery.sizeOf(context);
+    final double width = math.min(560, size.width * 0.46);
+    return Stack(
+      children: <Widget>[
+        // Dim the picture so the sheet reads as a layer above it. Not
+        // focusable and not tappable: TV remotes have no pointer, and Back is
+        // the documented way out.
+        Positioned.fill(
+          child: IgnorePointer(
+            child: ColoredBox(color: Colors.black.withValues(alpha: 0.45)),
+          ),
+        ),
+        Positioned(
+          top: 0,
+          right: 0,
+          bottom: 0,
+          width: width,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: TvPalette.background.withValues(alpha: 0.98),
+              border: const Border(
+                left: BorderSide(color: TvPalette.outline),
+              ),
+            ),
+            // Left is the "back out of this layer" gesture here — without it
+            // the remote would walk off the sheet onto the player surface and
+            // leave a dead modal layer on screen. Back itself is handled
+            // earlier by the fullscreen TvBackScope. The Menu key repeats its
+            // action in here too: while a row owns the remote the player
+            // surface never sees the key, so without this the sheet could only
+            // be closed with Back.
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: (FocusNode node, KeyEvent event) {
+                if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+                  return KeyEventResult.ignored;
+                }
+                if (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+                    event.logicalKey == LogicalKeyboardKey.contextMenu) {
+                  closeEpisodeSheet();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: TvSpacing.md,
+                  vertical: TvSpacing.md,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Expanded(child: _buildSeasonHeading(model)),
+                        const SizedBox(width: TvSpacing.sm),
+                        Text(
+                          _labels.sheetHint,
+                          maxLines: 1,
+                          style: const TextStyle(
+                            color: TvPalette.onBackgroundMuted,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: TvSpacing.sm),
+                    Expanded(
+                      child: ListView.builder(
+                        controller: _sheetScroll,
+                        itemExtent: _sheetItemExtent,
+                        padding: EdgeInsets.zero,
+                        itemCount: episodes.length,
+                        itemBuilder: (BuildContext context, int index) {
+                          final VideoSeasonEpisode episode = episodes[index];
+                          final bool current = episode.bvid ==
+                              (_playingBvid.isEmpty
+                                  ? model.bvid
+                                  : _playingBvid);
+                          return TvFocusable(
+                            focusNode: current ? _sheetEntryNode : null,
+                            focusScale: 1.0,
+                            rimWidth: 1,
+                            rimRadius: 10,
+                            glowRadius: 0,
+                            glowOpacity: 0,
+                            onActivate: () => _activateFromSheet(episode),
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: TvSpacing.xs,
+                              ),
+                              child: _buildEpisodeRow(
+                                episode,
+                                current: current,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Switches to [episode] from the fullscreen sheet and closes it.
+  void _activateFromSheet(VideoSeasonEpisode episode) {
+    _switchEpisode(episode);
+    closeEpisodeSheet();
   }
 
   @override
@@ -265,10 +534,86 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     });
   }
 
+  @override
+  void toggleEpisodeSheet() {
+    if (_showEpisodeSheet) {
+      closeEpisodeSheet();
+      return;
+    }
+    final VideoDetailModel? model = _lastModel;
+    if (!mounted || model == null || model.episodes.isEmpty) return;
+    // Open where the user already is: two rows of context above the playing
+    // part so the sheet does not read as "the season starts here".
+    final int index = _sheetPlayingIndex(model);
+    _sheetScroll?.dispose();
+    _sheetScroll = ScrollController(
+      initialScrollOffset: index <= 2
+          ? 0
+          : (index - 2) * _sheetItemExtent,
+    );
+    setState(() => _showEpisodeSheet = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Focus lands on the playing episode so a 600-part season opens where
+      // the user already is, not at part one.
+      if (mounted) _sheetEntryNode.requestFocus();
+    });
+  }
+
+  @override
+  bool closeEpisodeSheet() {
+    if (!_showEpisodeSheet) return false;
+    setState(() => _showEpisodeSheet = false);
+    _sheetScroll?.dispose();
+    _sheetScroll = null;
+    // Back out of the sheet returns the remote to the picture, never to a
+    // control bar the user did not ask for.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fullscreenFocusNode.requestFocus();
+    });
+    return true;
+  }
+
+  /// Index of the part the player is on, or 0 when the season has no matching
+  /// entry (the sheet then just starts at the top).
+  int _sheetPlayingIndex(VideoDetailModel model) {
+    final String target = _playingBvid.isEmpty ? model.bvid : _playingBvid;
+    for (int index = 0; index < model.episodes.length; index++) {
+      if (model.episodes[index].bvid == target) return index;
+    }
+    return 0;
+  }
+
   /// Detail-specific labels are not in the shared slang catalog yet; keep
   /// them local and locale-aware instead of touching core translations.
   _DetailLabels get _labels =>
       _DetailLabels(LocaleSettings.currentLocale == AppLocale.zhCn);
+
+  /// The episode currently loaded in the player, if it differs from the
+  /// detail video. Used so the control bar shows the title/cover of what is
+  /// actually on screen after a one-click season switch.
+  VideoSeasonEpisode? _playingEpisode(VideoDetailModel model) {
+    if (_playingBvid.isEmpty || _playingBvid == model.bvid) return null;
+    for (final VideoSeasonEpisode episode in model.episodes) {
+      if (episode.bvid == _playingBvid) return episode;
+    }
+    return null;
+  }
+
+  String _playingTitle(VideoDetailModel model) {
+    final VideoSeasonEpisode? episode = _playingEpisode(model);
+    if (episode != null && episode.title.trim().isNotEmpty) {
+      return episode.title;
+    }
+    return model.title;
+  }
+
+  String _playingCover(VideoDetailModel model) {
+    final VideoSeasonEpisode? episode = _playingEpisode(model);
+    if (episode != null && episode.coverUrl.trim().isNotEmpty) {
+      return episode.coverUrl;
+    }
+    return model.coverUrl;
+  }
 
   /// Overscan-safe page padding.
   ///
@@ -365,42 +710,188 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     final VideoDetailModel? model = _lastModel;
     if (model == null) return _buildDetailState(_detail);
     switch (tab) {
+      case DetailTab.season:
+        return _buildSeasonTab(model);
       case DetailTab.comments:
         return TvCommentPanel(aid: model.aid, focusNode: _commentsFocusNode);
       case DetailTab.related:
-        final List<VideoCardModel> items = _bottomItems(model);
-        if (items.isEmpty) {
-          return _buildState(Icons.video_library_outlined, _labels.noRelated);
-        }
-        return LayoutBuilder(
-          builder: (BuildContext context, BoxConstraints constraints) {
-            final double cardWidth = math.max(
-              0.0,
-              constraints.maxWidth - 2 * _edgeInset,
-            );
-            return SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: _edgeInset),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  for (int index = 0; index < items.length; index++)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: TvSpacing.sm),
-                      child: SizedBox(
-                        width: cardWidth,
-                        height: cardWidth * 9 / 16 + _relatedColumnTextHeight,
-                        child: _buildRelatedCard(
-                          items[index],
-                          focusNode: index == 0 ? _relatedFocusNode : null,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            );
-          },
-        );
+        return _buildRelatedTab(model);
     }
+  }
+
+  /// The "剧集" tab: the flat episode list of the UP-owner collection.
+  ///
+  /// Empty when the video is not part of a season. Owns [_episodesFocusNode]
+  /// so ArrowDown off the rail lands on the first episode.
+  Widget _buildSeasonTab(VideoDetailModel model) {
+    final List<VideoSeasonEpisode> episodes = model.episodes;
+    if (episodes.isEmpty) {
+      return _buildState(Icons.video_library_outlined, _labels.noSeason);
+    }
+    return SingleChildScrollView(
+      controller: _seasonScroll,
+      padding: const EdgeInsets.symmetric(horizontal: _edgeInset),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _buildSeasonHeading(model),
+          const SizedBox(height: TvSpacing.xs),
+          for (int index = 0; index < episodes.length; index++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: TvSpacing.xs),
+              child: _buildEpisodeItem(
+                episodes[index],
+                focusNode: index == 0 ? _episodesFocusNode : null,
+                current: episodes[index].bvid == _playingBvid,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// The "相关推荐" tab: unrelated recommendations only — episodes now live in
+  /// their own tab. The first card owns the entry focus.
+  Widget _buildRelatedTab(VideoDetailModel model) {
+    final List<VideoCardModel> items = _bottomItems(model);
+    if (items.isEmpty) {
+      return _buildState(Icons.video_library_outlined, _labels.noRelated);
+    }
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double cardWidth = math.max(
+          0.0,
+          constraints.maxWidth - 2 * _edgeInset,
+        );
+        return SingleChildScrollView(
+          controller: _relatedScroll,
+          padding: const EdgeInsets.symmetric(horizontal: _edgeInset),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              for (int index = 0; index < items.length; index++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: TvSpacing.sm),
+                  child: SizedBox(
+                    width: cardWidth,
+                    height: cardWidth * 9 / 16 + _relatedColumnTextHeight,
+                    child: _buildRelatedCard(
+                      items[index],
+                      focusNode: index == 0 ? _relatedFocusNode : null,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSeasonHeading(VideoDetailModel model) {
+    final String title = model.seasonTitle.trim();
+    return Text(
+      title.isEmpty
+          ? _labels.episodes
+          : _labels.seasonEpisodes(title, model.episodes.length),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+        color: TvPalette.primary,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+  }
+
+  /// One compact episode row: number + title + duration, with the currently
+  /// playing episode highlighted so the remote can see where it is in the
+  /// season. Activating switches to that video in place (连播 continues from
+  /// there).
+  Widget _buildEpisodeItem(
+    VideoSeasonEpisode episode, {
+    FocusNode? focusNode,
+    required bool current,
+  }) {
+    return TvFocusable(
+      focusNode: focusNode,
+      focusScale: 1.0,
+      rimWidth: 1,
+      rimRadius: 10,
+      glowRadius: 0,
+      glowOpacity: 0,
+      // One-click switch: swap the stream behind the existing player rather
+      // than changing the detail route / rebuilding the mpv session.
+      onActivate: () => _switchEpisode(episode),
+      child: _buildEpisodeRow(episode, current: current),
+    );
+  }
+
+  /// The visual of one episode row, shared by the tab list and the fullscreen
+  /// sheet. Focus, gestures and activation belong to the callers, which differ
+  /// (the sheet has to dismiss itself after a pick).
+  Widget _buildEpisodeRow(
+    VideoSeasonEpisode episode, {
+    required bool current,
+  }) {
+    final String number = episode.index > 0 ? '${episode.index}' : '·';
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: TvSpacing.sm,
+        vertical: TvSpacing.xs + 2,
+      ),
+      decoration: BoxDecoration(
+        color: current ? TvPalette.surfaceRaised : TvPalette.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: current ? TvPalette.primary : TvPalette.outline,
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          SizedBox(
+            width: 34,
+            child: Text(
+              number,
+              style: TextStyle(
+                color: current ? TvPalette.primary : TvPalette.onBackgroundMuted,
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              episode.title.trim().isEmpty ? _labels.episode(number) : episode.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: TvPalette.onBackground,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (current) ...<Widget>[
+            const SizedBox(width: TvSpacing.xs),
+            Text(
+              _labels.nowPlaying,
+              style: const TextStyle(
+                color: TvPalette.primary,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ] else if (episode.durationSeconds > 0)
+            Text(
+              _formatDuration(episode.durationSeconds),
+              style: const TextStyle(
+                color: TvPalette.onBackgroundMuted,
+                fontSize: 12,
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _buildSectionScaffold({
@@ -578,6 +1069,14 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     );
   }
 
+  /// Entry focus node for a tab by its index in the three-tab rail:
+  /// 0 = 剧集 (episodes), 1 = 相关推荐, 2 = 评论.
+  FocusNode _tabEntryNode(int index) => switch (index) {
+    0 => _episodesFocusNode,
+    1 => _relatedFocusNode,
+    _ => _commentsFocusNode,
+  };
+
   /// Right-hand pane: a focus-selectable rail driving a nested auto_route
   /// tab router. Both panes are real child routes of the overview section, so
   /// focus and loading states survive repeated tab switches.
@@ -585,6 +1084,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     final Translations t = Translations.of(context);
     return AutoTabsRouter(
       routes: const <PageRouteInfo>[
+        TvDetailSeasonRoute(),
         TvDetailRelatedRoute(),
         TvDetailCommentsRoute(),
       ],
@@ -603,18 +1103,20 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               TvChoiceRail(
-                labels: <String>[_labels.related, t.comments.title],
+                labels: <String>[
+                  // Kept short on purpose: three labels have to fit the narrow
+                  // right-hand pane without pushing one off the rail.
+                  _labels.seasonTab,
+                  _labels.related,
+                  t.comments.title,
+                ],
                 selectedIndex: tabs.activeIndex,
                 onChanged: (int index) => tabs.setActiveIndex(index),
                 controller: _tabRailController,
-                // ArrowDown enters the list of the tab that is showing; the
-                // target is a real card so the rim is always visible.
-                downFocusNode: tabs.activeIndex == 1
-                    ? _commentsFocusNode
-                    : _relatedFocusNode,
-                trailingFocusNode: tabs.activeIndex == 1
-                    ? _commentsFocusNode
-                    : _relatedFocusNode,
+                // ArrowDown / ArrowRight enter the visible tab's real first
+                // row: episodes, a related card, or the first comment.
+                downFocusNode: _tabEntryNode(tabs.activeIndex),
+                trailingFocusNode: _tabEntryNode(tabs.activeIndex),
               ),
               const SizedBox(height: TvSpacing.xs),
               Expanded(
@@ -656,8 +1158,8 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     }
     return TvVideoPlayer(
       controller: playback,
-      posterUrl: model.coverUrl,
-      title: model.title,
+      posterUrl: _playingCover(model),
+      title: _playingTitle(model),
       autofocus: true,
       primaryFocusNode: _playerFocusNode,
       onToggleFullscreen: onToggleFullscreen,
@@ -862,18 +1364,25 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     // request is in flight; creating a session now would start it twice.
     if (model.bvid != _bvid) return;
     final TvPlaybackController? current = _playback;
-    if (current != null &&
-        current.bvid == model.bvid &&
-        current.cid == model.cid) {
-      return;
-    }
-    final TvPlaybackController next = TvPlaybackController(
+    // Key on the detail identity, not `current.bvid`: an in-place season
+    // switch mutates the controller's bvid/cid while the detail stays put, and
+    // that must survive this rebuild.
+    if (current != null && _playbackDetailBvid == model.bvid) return;
+    // Declared first, then assigned: the completion closure captures it, and
+    // a variable cannot be referenced inside its own initializer in Dart.
+    late final TvPlaybackController next;
+    next = TvPlaybackController(
       bvid: model.bvid,
       cid: model.cid,
       resolveStream: _resolveStream,
       startAt: _resumeAt[model.bvid] ?? Duration.zero,
+      // Captures the part it belongs to, so a stale controller cannot advance
+      // a season after it has been replaced by a newer playback session.
+      onCompleted: () => _handleCompleted(next, model),
     );
     _playback = next;
+    _playbackDetailBvid = model.bvid;
+    _playingBvid = model.bvid;
     if (current != null) {
       if (current.isReady) _resumeAt[current.bvid] = current.position;
       WidgetsBinding.instance.addPostFrameCallback((_) => current.dispose());
@@ -963,6 +1472,24 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
       );
 }
 
+/// Returns the bvid of the episode after [currentBvid] in [episodes], or null
+/// when the season has no next part (not a season, current not found, last
+/// episode, or a blank bvid). Kept pure and top-level so连播 ordering is easy
+/// to test without a running player.
+String? nextEpisodeBvid(
+  List<VideoSeasonEpisode> episodes,
+  String currentBvid,
+) {
+  if (episodes.length < 2) return null;
+  final int index = episodes.indexWhere(
+    (VideoSeasonEpisode episode) => episode.bvid == currentBvid,
+  );
+  if (index < 0 || index + 1 >= episodes.length) return null;
+  final String next = episodes[index + 1].bvid;
+  if (next.isEmpty || next == currentBvid) return null;
+  return next;
+}
+
 String _formatDuration(int totalSeconds) {
   final int hours = totalSeconds ~/ 3600;
   final int minutes = (totalSeconds % 3600) ~/ 60;
@@ -982,10 +1509,17 @@ class _DetailLabels {
   String get detail => zh ? '视频详情' : 'Video detail';
   String get related => zh ? '相关推荐' : 'Related videos';
   String get episodes => zh ? 'UP 剧集' : 'Episodes';
+  String get seasonTab => zh ? '剧集' : 'Episodes';
   String get nowPlaying => zh ? '正在播放' : 'Now playing';
+  String episode(String number) => zh ? '第 $number 集' : 'Episode $number';
+  String seasonEpisodes(String title, int count) => zh
+      ? '$title · 全 $count 集'
+      : '$title · $count episodes';
   String get backToPrevious => zh ? '按返回键回到上一个' : 'Back returns to previous';
   String get noRelated => zh ? '暂无相关推荐' : 'No related videos available';
   String get noEpisodes => zh ? '暂无同 UP 视频' : 'No videos from this uploader';
+  String get noSeason => zh ? '该视频暂无选集' : 'No episodes for this video';
+  String get sheetHint => zh ? '按返回键关闭' : 'Back closes';
   String get emptyDetail => zh ? '暂无视频详情' : 'No video details available';
 
   String moreFromHost(String author) =>

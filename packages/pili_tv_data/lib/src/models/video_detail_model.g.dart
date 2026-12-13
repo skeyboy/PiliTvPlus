@@ -24,6 +24,14 @@ _VideoDetailModel _$VideoDetailModelFromJson(Map<String, dynamic> json) =>
               ?.map((e) => VideoCardModel.fromJson(e as Map<String, dynamic>))
               .toList() ??
           const <VideoCardModel>[],
+      seasonTitle: json['seasonTitle'] as String? ?? '',
+      episodes:
+          (json['episodes'] as List<dynamic>?)
+              ?.map(
+                (e) => VideoSeasonEpisode.fromJson(e as Map<String, dynamic>),
+              )
+              .toList() ??
+          const <VideoSeasonEpisode>[],
     );
 
 Map<String, dynamic> _$VideoDetailModelToJson(_VideoDetailModel instance) =>
@@ -40,4 +48,6 @@ Map<String, dynamic> _$VideoDetailModelToJson(_VideoDetailModel instance) =>
       'danmakuCount': instance.danmakuCount,
       'likeCount': instance.likeCount,
       'related': instance.related,
+      'seasonTitle': instance.seasonTitle,
+      'episodes': instance.episodes,
     };

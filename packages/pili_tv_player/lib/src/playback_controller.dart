@@ -88,6 +88,7 @@ class TvPlaybackController extends ChangeNotifier {
     required this.cid,
     required this.resolveStream,
     this.startAt = Duration.zero,
+    this.onCompleted,
   }) {
     _player = Player(
       configuration: const PlayerConfiguration(
@@ -129,8 +130,10 @@ class TvPlaybackController extends ChangeNotifier {
   /// the connection and then stall.
   static const Duration _candidateTimeout = Duration(seconds: 15);
 
-  final String bvid;
-  final int cid;
+  /// Currently loaded part. Mutable so [switchSource] can replace the stream
+  /// in place without tearing down the mpv instance / texture.
+  String bvid;
+  int cid;
 
   /// Resolves the stream to play. Injected by the host so this package never
   /// reaches into the data layer; see [TvStreamResolver].
@@ -138,7 +141,14 @@ class TvPlaybackController extends ChangeNotifier {
 
   /// Where playback starts. Used when the detail page switches back to a video
   /// the user had already watched part of.
-  final Duration startAt;
+  Duration startAt;
+
+  /// Fired once when this part reaches end-of-stream.
+  ///
+  /// The host uses it to advance to the next episode of a season. It is called
+  /// from [TvPlaybackStatus.ready] only, and never on a retry, a seek back or
+  /// disposal — see [_onCompleted] / [_fail].
+  final VoidCallback? onCompleted;
 
   late final Player _player;
   late final VideoController _videoController;
@@ -176,6 +186,11 @@ class TvPlaybackController extends ChangeNotifier {
   /// hardware, every later attempt in this session stays in software.
   bool _decoderFallbackTried = false;
 
+  /// Bumped on every load attempt so a stale async load (e.g. an episode that
+  /// was switched away mid-resolve) cannot republish its frames over a newer
+  /// source. Only the newest generation is allowed to touch player state.
+  int _loadGeneration = 0;
+
   /// Passed to [Video]; owns the texture this controller feeds.
   VideoController get videoController => _videoController;
 
@@ -198,12 +213,46 @@ class TvPlaybackController extends ChangeNotifier {
     await _runLoad();
   }
 
+  /// Replaces the loaded part **in place**, without tearing down mpv or its
+  /// texture. This is the seam the detail page uses for one-click episode
+  /// switching: the picture surface is re-parented nowhere and no new
+  /// [Player] is allocated — only the stream behind it changes.
+  ///
+  /// The previous part is stopped immediately (audio included), the timeline
+  /// / aspect are reset so no stale frame leaks into the new part, and the
+  /// decoder fallback budget starts over for the new source. A [load] already
+  /// in flight is invalidated by the generation guard in [_runLoad], so rapid
+  /// remote taps cannot let an older resolve overwrite the newest selection.
+  Future<void> switchSource({
+    required String bvid,
+    required int cid,
+    Duration startAt = Duration.zero,
+  }) async {
+    if (_disposed) return;
+    if (bvid == this.bvid && cid == this.cid && isReady) return;
+    await _player.stop();
+    if (_disposed) return;
+    this.bvid = bvid;
+    this.cid = cid;
+    this.startAt = startAt;
+    _decoderFallbackTried = false;
+    _decoderError = false;
+    _completed = false;
+    _lastPlaying = false;
+    _setTransport(const TvPlaybackProgress());
+    aspectRatio.value = 16 / 9;
+    await _runLoad();
+  }
+
   /// One attempt: resolve, then open candidates until one produces a frame.
   ///
   /// Split out from [load] because the software fallback has to run a *second*
   /// pass, and re-entering through [load] would be blocked by its own
   /// "already loading" guard.
   Future<void> _runLoad() async {
+    final int generation = ++_loadGeneration;
+    bool stale() => _disposed || generation != _loadGeneration;
+
     _status = TvPlaybackStatus.loading;
     _completed = false;
     _decoderError = false;
@@ -216,11 +265,11 @@ class TvPlaybackController extends ChangeNotifier {
       // A resolver that throws (offline, 412, expired cookie) is a failure of
       // this session, not of the app: surface it as the retry overlay instead
       // of an unhandled async error.
-      if (_disposed) return;
+      if (stale()) return;
       _fail();
       return;
     }
-    if (_disposed) return;
+    if (stale()) return;
     if (source.isEmpty) {
       _fail();
       return;
@@ -230,9 +279,10 @@ class TvPlaybackController extends ChangeNotifier {
     // answer 403 for a valid signature, so every candidate is attempted.
     for (final String url in source.candidates) {
       final bool opened = await _openCandidate(url);
-      if (_disposed) return;
+      if (stale()) return;
       if (!opened) {
         await _player.stop();
+        if (stale()) return;
         continue;
       }
       _status = TvPlaybackStatus.ready;
@@ -241,10 +291,10 @@ class TvPlaybackController extends ChangeNotifier {
       // Seek before the first play so the resume point never flashes frame 0.
       if (startAt > Duration.zero) {
         await _player.seek(startAt);
-        if (_disposed) return;
+        if (stale()) return;
       }
       await _player.play();
-      if (_disposed) return;
+      if (stale()) return;
       // `playing` is re-read after play() so the first notify carries the real
       // flag instead of the pre-play default.
       _lastPlaying = _player.state.playing;
@@ -263,7 +313,7 @@ class TvPlaybackController extends ChangeNotifier {
         debugPrint('[pili_tv] hardware decode failed, retrying in software');
       }
       await _setHwdec('no');
-      if (_disposed) return;
+      if (stale()) return;
       _status = TvPlaybackStatus.idle;
       await _runLoad();
       return;
@@ -514,6 +564,9 @@ class TvPlaybackController extends ChangeNotifier {
     if (value == _completed) return;
     _completed = value;
     _notify();
+    // Only the transition into completion advances a season. `_runLoad` /
+    // `retry` / `togglePlay` reset `_completed`, so each part fires once.
+    if (value && !_disposed) onCompleted?.call();
   }
 
   void _onVideoParams(VideoParams params) {

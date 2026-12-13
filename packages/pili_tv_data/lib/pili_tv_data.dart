@@ -19,6 +19,7 @@ export 'src/models/region_data.dart';
 export 'src/models/region_response.dart';
 export 'src/models/video_card_model.dart';
 export 'src/models/video_detail_model.dart';
+export 'src/models/video_season.dart';
 export 'src/models/user_library.dart';
 export 'src/models/video_play_info.dart';
 export 'src/providers/category_provider.dart';

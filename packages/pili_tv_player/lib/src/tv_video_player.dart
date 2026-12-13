@@ -49,6 +49,8 @@ class TvVideoPlayer extends StatefulWidget {
     this.onToggleFullscreen,
     this.onExit,
     this.onNavigateRight,
+    this.onToggleEpisodes,
+    this.overlayOpen = false,
     this.primaryFocusNode,
     super.key,
   });
@@ -80,6 +82,18 @@ class TvVideoPlayer extends StatefulWidget {
   /// column, which is what makes left/right between the preview and the list
   /// symmetrical. `null` leaves the key unhandled.
   final VoidCallback? onNavigateRight;
+
+  /// When set (fullscreen only), an "Episodes" control and the remote's Menu
+  /// key toggle the host's episode sheet. Null hides both so videos without a
+  /// season never offer an empty menu.
+  final VoidCallback? onToggleEpisodes;
+
+  /// True while a host overlay (the fullscreen episode sheet) owns the remote.
+  ///
+  /// The idle timer normally hands focus back to the picture when the bar goes
+  /// away; with an overlay up that would silently relocate the remote out of
+  /// the overlay a few seconds after it opened.
+  final bool overlayOpen;
 
   /// Owns focus for the whole surface, so a caller can hand it focus when the
   /// player appears or when fullscreen is toggled. When `null`, an internal
@@ -177,6 +191,12 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     if (!widget.fullscreen) return;
     _idleTimer = Timer(_controlsIdleTimeout, () {
       if (!mounted || !widget.fullscreen) return;
+      // An overlay owns the remote: neither hiding the bar nor pulling focus
+      // back to the picture is wanted while it is up.
+      if (widget.overlayOpen) {
+        _startIdle();
+        return;
+      }
       // The remote is on the bar: hiding it out from under the user would
       // both lose their place and drop the focus ring. Wait another window.
       if (_controlsGroupNode.hasFocus) {
@@ -275,20 +295,34 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
         // finds no sibling "below"/"to the right" of it — everything the remote
         // can reach lives *inside* this rectangle. Hand focus over by node
         // instead of relying on the default policy.
-        if (node.hasFocus && event is KeyDownEvent) {
+        if (event is KeyDownEvent) {
           final LogicalKeyboardKey key = event.logicalKey;
-          if (widget.fullscreen) {
-            if (key == LogicalKeyboardKey.arrowDown ||
-                key == LogicalKeyboardKey.arrowUp) {
-              _wake();
-              if (controller.isReady && _controlsVisible) _focusFirstControl();
-              return KeyEventResult.handled;
-            }
-          } else {
-            final VoidCallback? right = widget.onNavigateRight;
-            if (key == LogicalKeyboardKey.arrowRight && right != null) {
-              right();
-              return KeyEventResult.handled;
+          // Menu is handled before the focus check: while the control bar owns
+          // the remote the surface itself is not the focused node, and the key
+          // still has to work from there (it is the only way back out of the
+          // sheet when the user opened it from a control).
+          if (widget.fullscreen &&
+              key == LogicalKeyboardKey.contextMenu &&
+              widget.onToggleEpisodes != null) {
+            widget.onToggleEpisodes!.call();
+            return KeyEventResult.handled;
+          }
+          if (node.hasFocus) {
+            if (widget.fullscreen) {
+              if (key == LogicalKeyboardKey.arrowDown ||
+                  key == LogicalKeyboardKey.arrowUp) {
+                _wake();
+                if (controller.isReady && _controlsVisible) {
+                  _focusFirstControl();
+                }
+                return KeyEventResult.handled;
+              }
+            } else {
+              final VoidCallback? right = widget.onNavigateRight;
+              if (key == LogicalKeyboardKey.arrowRight && right != null) {
+                right();
+                return KeyEventResult.handled;
+              }
             }
           }
         }
@@ -439,21 +473,32 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
   Widget _buildControls() {
     final TvPlayerLabels labels = _labels;
     final String? title = widget.title?.trim();
-    // hongguo TV treatment: a solid dark strip docked to the bottom, title on
-    // its own line, a compact timeline, then one horizontal row of text
-    // actions. No icons, no round buttons, no glow — text is legible at 10 ft.
+    // A bottom scrim instead of a solid black band: the picture fades into the
+    // controls rather than being cut off by a bar, and nothing below is
+    // repeated at 20px bold. The title stays as one dim line — after an
+    // in-place episode switch it is the only confirmation of what is playing —
+    // but it no longer competes with the picture.
     return Align(
       alignment: Alignment.bottomCenter,
-      child: ColoredBox(
-        // Nearly opaque so subtitles behind the bar do not ghost through the
-        // title and timeline, but a hair short of solid to stay hongguo-ish.
-        color: const Color(0xF5000000),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[
+              Color(0x00000000),
+              Color(0x8C000000),
+              Color(0xD6000000),
+            ],
+            stops: <double>[0, 0.5, 1],
+          ),
+        ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             TvSpacing.lg,
-            TvSpacing.sm,
+            TvSpacing.xl + TvSpacing.sm,
             TvSpacing.lg,
-            TvSpacing.md,
+            TvSpacing.sm,
           ),
           // Groups the actions so ArrowUp anywhere in the bar returns to the
           // picture (the surface covers the whole screen, so the default
@@ -473,18 +518,19 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                if (title != null && title.isNotEmpty)
+                if (title != null && title.isNotEmpty) ...<Widget>[
                   Text(
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: TvPalette.onBackground,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
+                    style: TextStyle(
+                      color: TvPalette.onBackground.withValues(alpha: 0.72),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                const SizedBox(height: TvSpacing.xs),
+                  const SizedBox(height: TvSpacing.xs + 2),
+                ],
                 // Timeline only: the platform republishes a position roughly
                 // twice a second, and neither the video surface nor the action
                 // buttons should rebuild for it.
@@ -497,26 +543,32 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                         Widget? _,
                       ) => Row(
                         children: <Widget>[
+                          // Fixed width + tabular figures: a ticking clock must
+                          // not shuffle the bar every second.
+                          SizedBox(
+                            width: 58,
+                            child: Text(
+                              _formatTime(transport.position),
+                              style: _timeStyle(strong: true),
+                            ),
+                          ),
+                          const SizedBox(width: TvSpacing.sm + 2),
                           Expanded(
                             child: _ProgressBar(value: transport.fraction),
                           ),
-                          const SizedBox(width: TvSpacing.md),
-                          Text(
-                            '${_formatTime(transport.position)} / '
-                            '${_formatTime(transport.duration)}',
-                            style: const TextStyle(
-                              color: TvPalette.onBackground,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: <FontFeature>[
-                                FontFeature.tabularFigures(),
-                              ],
+                          const SizedBox(width: TvSpacing.sm + 2),
+                          SizedBox(
+                            width: 58,
+                            child: Text(
+                              _formatTime(transport.duration),
+                              textAlign: TextAlign.right,
+                              style: _timeStyle(strong: false),
                             ),
                           ),
                         ],
                       ),
                 ),
-                const SizedBox(height: TvSpacing.xs),
+                const SizedBox(height: TvSpacing.xs + 2),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -547,6 +599,14 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                           controller.seekBy(const Duration(seconds: 10));
                         },
                       ),
+                      if (widget.onToggleEpisodes != null)
+                        _ControlText(
+                          label: labels.episodes,
+                          onActivate: () {
+                            _wake();
+                            widget.onToggleEpisodes!.call();
+                          },
+                        ),
                       if (onToggleFullscreen != null)
                         _ControlText(
                           label: fullscreen
@@ -566,12 +626,25 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
       ),
     );
   }
+
+  /// Timeline caption. The position is the one the eye tracks, so it stays at
+  /// full strength; the duration is reference information and sits quieter.
+  TextStyle _timeStyle({required bool strong}) => TextStyle(
+    color: TvPalette.onBackground.withValues(alpha: strong ? 0.95 : 0.55),
+    fontSize: 15,
+    fontWeight: strong ? FontWeight.w700 : FontWeight.w500,
+    fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+  );
 }
 
-/// Text control used across the bottom bar, matching hongguo's TV controls:
-/// a plain label that only changes weight/colour when the remote lands on it.
-/// No glow and no scale — the bar stays visually quiet while playing.
-class _ControlText extends StatelessWidget {
+/// One action in the bottom bar.
+///
+/// Drawn as a translucent pill that only materialises under the remote: over
+/// live video a bare text label has no reliable contrast, and a permanent
+/// button background turns the bar into a wall of boxes. The rim, the fill and
+/// the colour change together, so the focused action is unmistakable from a
+/// sofa without shouting when nothing is focused.
+class _ControlText extends StatefulWidget {
   const _ControlText({
     required this.label,
     required this.onActivate,
@@ -586,26 +659,50 @@ class _ControlText extends StatelessWidget {
   final FocusNode? focusNode;
 
   @override
+  State<_ControlText> createState() => _ControlTextState();
+}
+
+class _ControlTextState extends State<_ControlText> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
+    final Color primary = Theme.of(context).colorScheme.primary;
     return TvFocusable(
-      focusNode: focusNode,
-      onActivate: onActivate,
-      focusScale: 1.0,
-      rimWidth: 2,
-      rimRadius: 8,
-      glowRadius: 0,
-      glowOpacity: 0,
-      child: Padding(
+      focusNode: widget.focusNode,
+      onActivate: widget.onActivate,
+      // The pill below is the focus treatment; TvFocusable's rim would draw a
+      // second, tighter outline on top of it.
+      highlight: false,
+      onFocusChanged: (bool focused) {
+        if (_focused != focused) setState(() => _focused = focused);
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        margin: const EdgeInsets.only(right: TvSpacing.xs),
         padding: const EdgeInsets.symmetric(
-          horizontal: TvSpacing.md,
-          vertical: TvSpacing.sm,
+          horizontal: TvSpacing.md + 2,
+          vertical: TvSpacing.sm + 1,
+        ),
+        decoration: BoxDecoration(
+          color: _focused
+              ? primary.withValues(alpha: 0.26)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: _focused ? primary : Colors.transparent,
+            width: 1.5,
+          ),
         ),
         child: Text(
-          label,
-          style: const TextStyle(
-            color: TvPalette.onBackground,
+          widget.label,
+          style: TextStyle(
+            color: _focused
+                ? TvPalette.onBackground
+                : TvPalette.onBackground.withValues(alpha: 0.9),
             fontSize: 17,
-            fontWeight: FontWeight.w600,
+            fontWeight: _focused ? FontWeight.w700 : FontWeight.w600,
           ),
         ),
       ),
@@ -674,26 +771,80 @@ class _PlayerPill extends StatelessWidget {
   }
 }
 
+/// Timeline bar.
+///
+/// The unplayed remainder is an *outline*, not a grey fill: on a TV the bar
+/// sits straight on top of moving video, and a translucent track disappears
+/// into bright scenes while a solid one turns into a heavy grey slab. A hollow
+/// capsule reads as a groove cut into the picture, and the filled part plus
+/// the playhead give the two pieces of information that actually matter
+/// (how far in, how much left).
 class _ProgressBar extends StatelessWidget {
   const _ProgressBar({required this.value});
 
   final double value;
 
+  static const double _height = 10;
+  static const double _stroke = 1;
+
   @override
   Widget build(BuildContext context) {
+    final double radius = _height / 2;
     return SizedBox(
-      height: 6,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(3),
-        child: Stack(
-          children: <Widget>[
-            const Positioned.fill(child: ColoredBox(color: Color(0x4DFFFFFF))),
-            FractionallySizedBox(
-              widthFactor: value,
-              child: const ColoredBox(color: TvPalette.primary),
+      height: _height,
+      child: Stack(
+        alignment: Alignment.centerLeft,
+        children: <Widget>[
+          // Hollow capsule: outline only.
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
+                border: Border.all(
+                  color: TvPalette.onBackground.withValues(alpha: 0.55),
+                  width: _stroke,
+                ),
+                // A hair of shadow under the rim keeps the outline legible on
+                // a bright or busy frame, where a 1px hairline alone
+                // dissolves into the picture.
+                boxShadow: const <BoxShadow>[
+                  BoxShadow(color: Color(0x40000000), blurRadius: 6),
+                ],
+              ),
             ),
-          ],
-        ),
+          ),
+          // Played portion, inset so it never touches the outline.
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: _stroke + 1,
+              vertical: _stroke + 1,
+            ),
+            child: FractionallySizedBox(
+              widthFactor: value.clamp(0.0, 1.0),
+              heightFactor: 1,
+              alignment: Alignment.centerLeft,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(radius),
+                child: const ColoredBox(color: TvPalette.primary),
+              ),
+            ),
+          ),
+          // Playhead sits on the outline so the exact position stays readable
+          // even when the filled sliver is only a few pixels wide. Capped to
+          // the bar height: a taller dot would be clipped by the Stack.
+          Align(
+            alignment: Alignment(value.clamp(0.0, 1.0) * 2 - 1, 0),
+            child: Container(
+              width: 9,
+              height: 9,
+              decoration: BoxDecoration(
+                color: TvPalette.primary,
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xE6000000)),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

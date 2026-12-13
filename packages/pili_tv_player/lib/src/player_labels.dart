@@ -20,4 +20,5 @@ class TvPlayerLabels {
   String get failed => zh ? '该视频暂时无法播放' : 'This video cannot be played';
   String get retry => zh ? '重试' : 'Retry';
   String get back => zh ? '返回' : 'Back';
+  String get episodes => zh ? '选集' : 'Episodes';
 }

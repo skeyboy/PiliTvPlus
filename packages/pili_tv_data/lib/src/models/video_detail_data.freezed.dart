@@ -16,7 +16,8 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$VideoDetailData {
 
- int get aid; String get bvid; String get title; String get pic; String get desc; VideoDetailOwner get owner; VideoDetailStat get stat; int get duration; List<VideoDetailPage> get pages;
+ int get aid; String get bvid; String get title; String get pic; String get desc; VideoDetailOwner get owner; VideoDetailStat get stat; int get duration; List<VideoDetailPage> get pages;/// UP-owner collection this video belongs to; empty when not in one.
+@JsonKey(name: 'ugc_season') VideoSeason get season;
 /// Create a copy of VideoDetailData
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,20 +31,20 @@ $VideoDetailDataCopyWith<VideoDetailData> get copyWith => _$VideoDetailDataCopyW
 @override
 bool operator ==(Object other) {
   final _this = this as VideoDetailData;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is VideoDetailData&&(identical(other.aid, _this.aid) || other.aid == _this.aid)&&(identical(other.bvid, _this.bvid) || other.bvid == _this.bvid)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.pic, _this.pic) || other.pic == _this.pic)&&(identical(other.desc, _this.desc) || other.desc == _this.desc)&&(identical(other.owner, _this.owner) || other.owner == _this.owner)&&(identical(other.stat, _this.stat) || other.stat == _this.stat)&&(identical(other.duration, _this.duration) || other.duration == _this.duration)&&const DeepCollectionEquality().equals(other.pages, _this.pages));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is VideoDetailData&&(identical(other.aid, _this.aid) || other.aid == _this.aid)&&(identical(other.bvid, _this.bvid) || other.bvid == _this.bvid)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.pic, _this.pic) || other.pic == _this.pic)&&(identical(other.desc, _this.desc) || other.desc == _this.desc)&&(identical(other.owner, _this.owner) || other.owner == _this.owner)&&(identical(other.stat, _this.stat) || other.stat == _this.stat)&&(identical(other.duration, _this.duration) || other.duration == _this.duration)&&const DeepCollectionEquality().equals(other.pages, _this.pages)&&(identical(other.season, _this.season) || other.season == _this.season));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as VideoDetailData;
-  return Object.hash(runtimeType,_this.aid,_this.bvid,_this.title,_this.pic,_this.desc,_this.owner,_this.stat,_this.duration,const DeepCollectionEquality().hash(_this.pages));
+  return Object.hash(runtimeType,_this.aid,_this.bvid,_this.title,_this.pic,_this.desc,_this.owner,_this.stat,_this.duration,const DeepCollectionEquality().hash(_this.pages),_this.season);
 }
 
 @override
 String toString() {
   final _this = this as VideoDetailData;
-  return 'VideoDetailData(aid: ${_this.aid}, bvid: ${_this.bvid}, title: ${_this.title}, pic: ${_this.pic}, desc: ${_this.desc}, owner: ${_this.owner}, stat: ${_this.stat}, duration: ${_this.duration}, pages: ${_this.pages})';
+  return 'VideoDetailData(aid: ${_this.aid}, bvid: ${_this.bvid}, title: ${_this.title}, pic: ${_this.pic}, desc: ${_this.desc}, owner: ${_this.owner}, stat: ${_this.stat}, duration: ${_this.duration}, pages: ${_this.pages}, season: ${_this.season})';
 }
 
 
@@ -54,11 +55,11 @@ abstract mixin class $VideoDetailDataCopyWith<$Res>  {
   factory $VideoDetailDataCopyWith(VideoDetailData value, $Res Function(VideoDetailData) _then) = _$VideoDetailDataCopyWithImpl;
 @useResult
 $Res call({
- int aid, String bvid, String title, String pic, String desc, VideoDetailOwner owner, VideoDetailStat stat, int duration, List<VideoDetailPage> pages
+ int aid, String bvid, String title, String pic, String desc, VideoDetailOwner owner, VideoDetailStat stat, int duration, List<VideoDetailPage> pages,@JsonKey(name: 'ugc_season') VideoSeason season
 });
 
 
-$VideoDetailOwnerCopyWith<$Res> get owner;$VideoDetailStatCopyWith<$Res> get stat;
+$VideoDetailOwnerCopyWith<$Res> get owner;$VideoDetailStatCopyWith<$Res> get stat;$VideoSeasonCopyWith<$Res> get season;
 
 }
 /// @nodoc
@@ -71,7 +72,7 @@ class _$VideoDetailDataCopyWithImpl<$Res>
 
 /// Create a copy of VideoDetailData
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? aid = null,Object? bvid = null,Object? title = null,Object? pic = null,Object? desc = null,Object? owner = null,Object? stat = null,Object? duration = null,Object? pages = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? aid = null,Object? bvid = null,Object? title = null,Object? pic = null,Object? desc = null,Object? owner = null,Object? stat = null,Object? duration = null,Object? pages = null,Object? season = null,}) {
   return _then(VideoDetailData(
 aid: null == aid ? _self.aid : aid // ignore: cast_nullable_to_non_nullable
 as int,bvid: null == bvid ? _self.bvid : bvid // ignore: cast_nullable_to_non_nullable
@@ -82,7 +83,8 @@ as String,owner: null == owner ? _self.owner : owner // ignore: cast_nullable_to
 as VideoDetailOwner,stat: null == stat ? _self.stat : stat // ignore: cast_nullable_to_non_nullable
 as VideoDetailStat,duration: null == duration ? _self.duration : duration // ignore: cast_nullable_to_non_nullable
 as int,pages: null == pages ? _self.pages : pages // ignore: cast_nullable_to_non_nullable
-as List<VideoDetailPage>,
+as List<VideoDetailPage>,season: null == season ? _self.season : season // ignore: cast_nullable_to_non_nullable
+as VideoSeason,
   ));
 }
 /// Create a copy of VideoDetailData
@@ -102,6 +104,15 @@ $VideoDetailStatCopyWith<$Res> get stat {
   
   return $VideoDetailStatCopyWith<$Res>(_self.stat, (value) {
     return _then(_self.copyWith(stat: value));
+  });
+}/// Create a copy of VideoDetailData
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$VideoSeasonCopyWith<$Res> get season {
+  
+  return $VideoSeasonCopyWith<$Res>(_self.season, (value) {
+    return _then(_self.copyWith(season: value));
   });
 }
 }
@@ -185,10 +196,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int aid,  String bvid,  String title,  String pic,  String desc,  VideoDetailOwner owner,  VideoDetailStat stat,  int duration,  List<VideoDetailPage> pages)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int aid,  String bvid,  String title,  String pic,  String desc,  VideoDetailOwner owner,  VideoDetailStat stat,  int duration,  List<VideoDetailPage> pages, @JsonKey(name: 'ugc_season')  VideoSeason season)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _VideoDetailData() when $default != null:
-return $default(_that.aid,_that.bvid,_that.title,_that.pic,_that.desc,_that.owner,_that.stat,_that.duration,_that.pages);case _:
+return $default(_that.aid,_that.bvid,_that.title,_that.pic,_that.desc,_that.owner,_that.stat,_that.duration,_that.pages,_that.season);case _:
   return orElse();
 
 }
@@ -206,10 +217,10 @@ return $default(_that.aid,_that.bvid,_that.title,_that.pic,_that.desc,_that.owne
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int aid,  String bvid,  String title,  String pic,  String desc,  VideoDetailOwner owner,  VideoDetailStat stat,  int duration,  List<VideoDetailPage> pages)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int aid,  String bvid,  String title,  String pic,  String desc,  VideoDetailOwner owner,  VideoDetailStat stat,  int duration,  List<VideoDetailPage> pages, @JsonKey(name: 'ugc_season')  VideoSeason season)  $default,) {final _that = this;
 switch (_that) {
 case _VideoDetailData():
-return $default(_that.aid,_that.bvid,_that.title,_that.pic,_that.desc,_that.owner,_that.stat,_that.duration,_that.pages);case _:
+return $default(_that.aid,_that.bvid,_that.title,_that.pic,_that.desc,_that.owner,_that.stat,_that.duration,_that.pages,_that.season);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -226,10 +237,10 @@ return $default(_that.aid,_that.bvid,_that.title,_that.pic,_that.desc,_that.owne
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int aid,  String bvid,  String title,  String pic,  String desc,  VideoDetailOwner owner,  VideoDetailStat stat,  int duration,  List<VideoDetailPage> pages)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int aid,  String bvid,  String title,  String pic,  String desc,  VideoDetailOwner owner,  VideoDetailStat stat,  int duration,  List<VideoDetailPage> pages, @JsonKey(name: 'ugc_season')  VideoSeason season)?  $default,) {final _that = this;
 switch (_that) {
 case _VideoDetailData() when $default != null:
-return $default(_that.aid,_that.bvid,_that.title,_that.pic,_that.desc,_that.owner,_that.stat,_that.duration,_that.pages);case _:
+return $default(_that.aid,_that.bvid,_that.title,_that.pic,_that.desc,_that.owner,_that.stat,_that.duration,_that.pages,_that.season);case _:
   return null;
 
 }
@@ -241,7 +252,7 @@ return $default(_that.aid,_that.bvid,_that.title,_that.pic,_that.desc,_that.owne
 @JsonSerializable()
 
 class _VideoDetailData implements VideoDetailData {
-  const _VideoDetailData({this.aid = 0, this.bvid = '', this.title = '', this.pic = '', this.desc = '', this.owner = const VideoDetailOwner(), this.stat = const VideoDetailStat(), this.duration = 0,  List<VideoDetailPage> pages = const <VideoDetailPage>[]}): _pages = pages;
+  const _VideoDetailData({this.aid = 0, this.bvid = '', this.title = '', this.pic = '', this.desc = '', this.owner = const VideoDetailOwner(), this.stat = const VideoDetailStat(), this.duration = 0,  List<VideoDetailPage> pages = const <VideoDetailPage>[], @JsonKey(name: 'ugc_season') this.season = const VideoSeason()}): _pages = pages;
   factory _VideoDetailData.fromJson(Map<String, dynamic> json) => _$VideoDetailDataFromJson(json);
 
 @override@JsonKey() final  int aid;
@@ -259,6 +270,8 @@ class _VideoDetailData implements VideoDetailData {
   return EqualUnmodifiableListView(_pages);
 }
 
+/// UP-owner collection this video belongs to; empty when not in one.
+@override@JsonKey(name: 'ugc_season') final  VideoSeason season;
 
 /// Create a copy of VideoDetailData
 /// with the given fields replaced by the non-null parameter values.
@@ -273,18 +286,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _VideoDetailData&&(identical(other.aid, aid) || other.aid == aid)&&(identical(other.bvid, bvid) || other.bvid == bvid)&&(identical(other.title, title) || other.title == title)&&(identical(other.pic, pic) || other.pic == pic)&&(identical(other.desc, desc) || other.desc == desc)&&(identical(other.owner, owner) || other.owner == owner)&&(identical(other.stat, stat) || other.stat == stat)&&(identical(other.duration, duration) || other.duration == duration)&&const DeepCollectionEquality().equals(other.pages, _pages));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _VideoDetailData&&(identical(other.aid, aid) || other.aid == aid)&&(identical(other.bvid, bvid) || other.bvid == bvid)&&(identical(other.title, title) || other.title == title)&&(identical(other.pic, pic) || other.pic == pic)&&(identical(other.desc, desc) || other.desc == desc)&&(identical(other.owner, owner) || other.owner == owner)&&(identical(other.stat, stat) || other.stat == stat)&&(identical(other.duration, duration) || other.duration == duration)&&const DeepCollectionEquality().equals(other.pages, _pages)&&(identical(other.season, season) || other.season == season));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,aid,bvid,title,pic,desc,owner,stat,duration,const DeepCollectionEquality().hash(_pages));
+    return Object.hash(runtimeType,aid,bvid,title,pic,desc,owner,stat,duration,const DeepCollectionEquality().hash(_pages),season);
 }
 
 @override
 String toString() {
-    return 'VideoDetailData(aid: $aid, bvid: $bvid, title: $title, pic: $pic, desc: $desc, owner: $owner, stat: $stat, duration: $duration, pages: $pages)';
+    return 'VideoDetailData(aid: $aid, bvid: $bvid, title: $title, pic: $pic, desc: $desc, owner: $owner, stat: $stat, duration: $duration, pages: $pages, season: $season)';
 }
 
 
@@ -295,11 +308,11 @@ abstract mixin class _$VideoDetailDataCopyWith<$Res> implements $VideoDetailData
   factory _$VideoDetailDataCopyWith(_VideoDetailData value, $Res Function(_VideoDetailData) _then) = __$VideoDetailDataCopyWithImpl;
 @override @useResult
 $Res call({
- int aid, String bvid, String title, String pic, String desc, VideoDetailOwner owner, VideoDetailStat stat, int duration, List<VideoDetailPage> pages
+ int aid, String bvid, String title, String pic, String desc, VideoDetailOwner owner, VideoDetailStat stat, int duration, List<VideoDetailPage> pages,@JsonKey(name: 'ugc_season') VideoSeason season
 });
 
 
-@override $VideoDetailOwnerCopyWith<$Res> get owner;@override $VideoDetailStatCopyWith<$Res> get stat;
+@override $VideoDetailOwnerCopyWith<$Res> get owner;@override $VideoDetailStatCopyWith<$Res> get stat;@override $VideoSeasonCopyWith<$Res> get season;
 
 }
 /// @nodoc
@@ -312,7 +325,7 @@ class __$VideoDetailDataCopyWithImpl<$Res>
 
 /// Create a copy of VideoDetailData
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? aid = null,Object? bvid = null,Object? title = null,Object? pic = null,Object? desc = null,Object? owner = null,Object? stat = null,Object? duration = null,Object? pages = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? aid = null,Object? bvid = null,Object? title = null,Object? pic = null,Object? desc = null,Object? owner = null,Object? stat = null,Object? duration = null,Object? pages = null,Object? season = null,}) {
   return _then(_VideoDetailData(
 aid: null == aid ? _self.aid : aid // ignore: cast_nullable_to_non_nullable
 as int,bvid: null == bvid ? _self.bvid : bvid // ignore: cast_nullable_to_non_nullable
@@ -323,7 +336,8 @@ as String,owner: null == owner ? _self.owner : owner // ignore: cast_nullable_to
 as VideoDetailOwner,stat: null == stat ? _self.stat : stat // ignore: cast_nullable_to_non_nullable
 as VideoDetailStat,duration: null == duration ? _self.duration : duration // ignore: cast_nullable_to_non_nullable
 as int,pages: null == pages ? _self._pages : pages // ignore: cast_nullable_to_non_nullable
-as List<VideoDetailPage>,
+as List<VideoDetailPage>,season: null == season ? _self.season : season // ignore: cast_nullable_to_non_nullable
+as VideoSeason,
   ));
 }
 
@@ -344,6 +358,15 @@ $VideoDetailStatCopyWith<$Res> get stat {
   
   return $VideoDetailStatCopyWith<$Res>(_self.stat, (value) {
     return _then(_self.copyWith(stat: value));
+  });
+}/// Create a copy of VideoDetailData
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$VideoSeasonCopyWith<$Res> get season {
+  
+  return $VideoSeasonCopyWith<$Res>(_self.season, (value) {
+    return _then(_self.copyWith(season: value));
   });
 }
 }

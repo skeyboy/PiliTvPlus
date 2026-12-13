@@ -17,6 +17,7 @@ import '../models/reply_response.dart';
 import '../models/video_card_model.dart';
 import '../models/video_detail_model.dart';
 import '../models/video_play_info.dart';
+import '../models/video_season.dart';
 import '../models/user_library.dart';
 import '../mock/mock_feed.dart';
 
@@ -494,6 +495,8 @@ class PiliRepositoryImpl implements PiliRepository {
           danmakuCount: data.stat.danmaku,
           likeCount: data.stat.like,
           related: related,
+          seasonTitle: data.season.title,
+          episodes: _seasonEpisodes(data.season),
         );
       }
     } catch (_) {
@@ -676,6 +679,34 @@ VideoCardModel _toVideoCard(PopularItem item) => VideoCardModel(
   viewCount: item.stat.view,
   danmakuCount: item.stat.danmaku,
 );
+
+/// Flattens a season's sections into one ordered, de-duplicated episode list
+/// fit for a TV remote.
+///
+/// Bilibili repeats an episode across sections in some collections, so ids are
+/// de-duplicated keeping the first occurrence. Episodes without a bvid cannot
+/// be opened as a detail route and are dropped. Covers are upgraded to HTTPS
+/// just like every other image on the page.
+List<VideoSeasonEpisode> _seasonEpisodes(VideoSeason season) {
+  if (season.sections.isEmpty) return const <VideoSeasonEpisode>[];
+  final Map<String, VideoSeasonEpisode> unique = <String, VideoSeasonEpisode>{};
+  int order = 0;
+  for (final VideoSeasonSection section in season.sections) {
+    for (final VideoSeasonEpisode episode in section.episodes) {
+      final String bvid = episode.bvid.trim();
+      if (bvid.isEmpty || unique.containsKey(bvid)) continue;
+      order++;
+      unique[bvid] = episode.copyWith(
+        bvid: bvid,
+        coverUrl: _secureUrl(episode.coverUrl),
+        // Some responses omit `index`; fall back to the flattened position so
+        // the UI always has a stable 1-based episode number.
+        index: episode.index > 0 ? episode.index : order,
+      );
+    }
+  }
+  return unique.values.toList(growable: false);
+}
 
 /// Bilibili image hosts still answer over plain HTTP, which Android blocks.
 String _secureUrl(String url) =>

@@ -29,14 +29,15 @@ final List<AutoRoute> detailRoutes = <AutoRoute>[
         page: TvDetailOverviewRoute.page,
         initial: true,
         children: <AutoRoute>[
-          // Related comes first: recommendations are the primary action on a
-          // detail page, comments are secondary. The tab rail mirrors this
-          // order.
+          // Episode list comes first so a video in a UP-owner collection
+          // lands on its season. The tab rail mirrors this order: season,
+          // related, comments.
           AutoRoute(
-            path: 'related',
-            page: TvDetailRelatedRoute.page,
+            path: 'season',
+            page: TvDetailSeasonRoute.page,
             initial: true,
           ),
+          AutoRoute(path: 'related', page: TvDetailRelatedRoute.page),
           AutoRoute(path: 'comments', page: TvDetailCommentsRoute.page),
         ],
       ),

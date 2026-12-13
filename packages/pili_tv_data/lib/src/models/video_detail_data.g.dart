@@ -25,6 +25,9 @@ _VideoDetailData _$VideoDetailDataFromJson(Map<String, dynamic> json) =>
               ?.map((e) => VideoDetailPage.fromJson(e as Map<String, dynamic>))
               .toList() ??
           const <VideoDetailPage>[],
+      season: json['ugc_season'] == null
+          ? const VideoSeason()
+          : VideoSeason.fromJson(json['ugc_season'] as Map<String, dynamic>),
     );
 
 Map<String, dynamic> _$VideoDetailDataToJson(_VideoDetailData instance) =>
@@ -38,4 +41,5 @@ Map<String, dynamic> _$VideoDetailDataToJson(_VideoDetailData instance) =>
       'stat': instance.stat,
       'duration': instance.duration,
       'pages': instance.pages,
+      'ugc_season': instance.season,
     };
