@@ -21,13 +21,14 @@ import 'seek_repeat.dart';
 /// rim, no glow, no scale): on a TV the picture should never be framed or
 /// shrunk, and the remote's presence is shown by the control bar instead.
 ///
-/// The controls follow the reference TV treatment: a thin timeline across the
-/// top and a compact icon row docked to the bottom (play/pause, speed,
-/// fullscreen, back). Seeking is deliberately not a button and a short
-/// left/right press never moves the timeline: only holding either key starts
-/// the ten-second repeat seek. [title] and the episode entry share the row
-/// above the timeline so the picture can run edge-to-edge without competing
-/// with a separate header.
+/// The controls follow the reference TV treatment: one dock pinned to the
+/// bottom of the picture. Inside it a thin timeline sits at the top edge of the
+/// dock, with the title/episode row above it and a compact icon row below
+/// (play/pause, speed, fullscreen, back). Seeking is deliberately not a button
+/// and a short left/right press never moves the timeline: only holding either
+/// key starts the ten-second repeat seek. [title] and the episode entry share
+/// the row above the timeline so the picture can run edge-to-edge without
+/// competing with a separate header.
 ///
 /// Two presentations, one widget so the platform texture is never rebuilt:
 /// * Inline preview: the picture is completely clean — no control bar, no
@@ -661,9 +662,11 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     final String? title = widget.title?.trim();
     final bool hasEpisodes = widget.onToggleEpisodes != null;
 
-    // Reference-style landscape controls: a quiet timeline across the top and
-    // an icon action row docked to the bottom. The two scrims are separate so
-    // the picture stays unobstructed in the middle.
+    // Reference-style landscape controls: ONE dock pinned to the bottom of the
+    // picture. Within it the title sits above a thin timeline, and the icon
+    // action row sits below — the timeline is the top edge of the *dock*, never
+    // the top of the screen. Keeping everything in a single scrim leaves the
+    // picture unobstructed and stops the bar from splitting in two.
     return Focus(
       focusNode: _controlsGroupNode,
       canRequestFocus: false,
@@ -675,103 +678,80 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
         }
         return KeyEventResult.ignored;
       },
-      child: Stack(
-        fit: StackFit.expand,
-        children: <Widget>[
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: <Color>[Color(0x99000000), Color(0x00000000)],
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  TvSpacing.lg,
-                  TvSpacing.md,
-                  TvSpacing.lg,
-                  TvSpacing.xl,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    if ((title != null && title.isNotEmpty) || hasEpisodes)
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: title != null && title.isNotEmpty
-                                ? Text(
-                                    title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: TvPalette.onBackground.withValues(
-                                        alpha: 0.78,
-                                      ),
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  )
-                                : const SizedBox.shrink(),
-                          ),
-                          if (hasEpisodes) ...<Widget>[
-                            const SizedBox(width: TvSpacing.sm),
-                            _ControlButton(
-                              icon: Icons.playlist_play_rounded,
-                              semanticLabel: labels.episodes,
-                              focusNode: _episodeControlNode,
-                              onActivate: () {
-                                _wake();
-                                widget.onToggleEpisodes!.call();
-                              },
-                            ),
-                          ],
-                        ],
-                      ),
-                    if ((title != null && title.isNotEmpty) || hasEpisodes)
-                      const SizedBox(height: TvSpacing.xs),
-                    // Only the timeline listens to position ticks; the video
-                    // surface and action row do not rebuild for them.
-                    ValueListenableBuilder<TvPlaybackProgress>(
-                      valueListenable: controller.transport,
-                      builder:
-                          (
-                            BuildContext context,
-                            TvPlaybackProgress transport,
-                            Widget? _,
-                          ) => _ProgressBar(value: transport.fraction),
-                    ),
-                  ],
-                ),
-              ),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: <Color>[
+                Color(0x00000000),
+                Color(0x8C000000),
+                Color(0xE6000000),
+              ],
+              stops: <double>[0, 0.5, 1],
             ),
           ),
-          Positioned(
-            bottom: 0,
-            left: 0,
-            right: 0,
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: <Color>[Color(0x00000000), Color(0xC6000000)],
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              TvSpacing.lg,
+              TvSpacing.xl + TvSpacing.sm,
+              TvSpacing.lg,
+              TvSpacing.md,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                if ((title != null && title.isNotEmpty) || hasEpisodes)
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: title != null && title.isNotEmpty
+                            ? Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: TvPalette.onBackground.withValues(
+                                    alpha: 0.78,
+                                  ),
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                      if (hasEpisodes) ...<Widget>[
+                        const SizedBox(width: TvSpacing.sm),
+                        _ControlButton(
+                          icon: Icons.playlist_play_rounded,
+                          semanticLabel: labels.episodes,
+                          focusNode: _episodeControlNode,
+                          onActivate: () {
+                            _wake();
+                            widget.onToggleEpisodes!.call();
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                if ((title != null && title.isNotEmpty) || hasEpisodes)
+                  const SizedBox(height: TvSpacing.xs),
+                // Only the timeline listens to position ticks; the video
+                // surface and action row do not rebuild for them.
+                ValueListenableBuilder<TvPlaybackProgress>(
+                  valueListenable: controller.transport,
+                  builder:
+                      (
+                        BuildContext context,
+                        TvPlaybackProgress transport,
+                        Widget? _,
+                      ) => _ProgressBar(value: transport.fraction),
                 ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  TvSpacing.lg,
-                  TvSpacing.xl,
-                  TvSpacing.lg,
-                  TvSpacing.md,
-                ),
-                child: Row(
+                const SizedBox(height: TvSpacing.sm + 2),
+                Row(
                   children: <Widget>[
                     Expanded(
                       child: Align(
@@ -855,10 +835,10 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                     ),
                   ],
                 ),
-              ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
