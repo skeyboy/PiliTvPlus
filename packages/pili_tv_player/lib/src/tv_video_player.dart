@@ -9,6 +9,7 @@ import 'package:pili_tv_ui/pili_tv_ui.dart';
 
 import 'playback_controller.dart';
 import 'player_labels.dart';
+import 'seek_repeat.dart';
 
 /// Video surface plus a TV-focusable control bar.
 ///
@@ -20,19 +21,23 @@ import 'player_labels.dart';
 /// rim, no glow, no scale): on a TV the picture should never be framed or
 /// shrunk, and the remote's presence is shown by the control bar instead.
 ///
-/// The control bar follows the flutter_hongguo TV treatment: a solid dark
-/// strip docked to the bottom with a single horizontal row of text actions
-/// (play/pause, −10s, +10s, fullscreen, back), mirroring that project's
-/// [TvPlayerSurface]. [title] is shown above the row so the detail page can
-/// drop its own header and let the picture run edge-to-edge.
+/// The controls follow the reference TV treatment: a thin timeline across the
+/// top and a compact icon row docked to the bottom (play/pause, speed,
+/// fullscreen, back). Seeking is deliberately not a button and a short
+/// left/right press never moves the timeline: only holding either key starts
+/// the ten-second repeat seek. [title] and the episode entry share the row
+/// above the timeline so the picture can run edge-to-edge without competing
+/// with a separate header.
 ///
 /// Two presentations, one widget so the platform texture is never rebuilt:
 /// * Inline preview: the picture is completely clean — no control bar, no
 ///   corner button. Two OK presses in quick succession expand it to fullscreen
 ///   ([_doubleConfirmWindow]); one OK is play/pause.
-/// * Fullscreen: the text control bar is shown, then auto-hidden after a short
-///   idle period (like flutter_hongguo). Any remote activity brings it back.
+/// * Fullscreen: the icon control bar is shown, then auto-hidden after a short
+///   idle period (like flutter_hongguo). Any remote activity brings it back and
+///   focuses the episode entry (or play/pause when there is no season).
 ///   ArrowDown moves the remote into the bar, ArrowUp returns to the picture.
+///   Only holding left/right seeks, at a TV-friendly interval.
 ///
 /// Rebuild scopes matter here: the outer [AnimatedBuilder] listens to the
 /// controller, which now only fires on status / playing-flag changes. The
@@ -112,18 +117,34 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
   /// second press can be recognised as "enter fullscreen".
   static const Duration _doubleConfirmWindow = Duration(milliseconds: 320);
 
-  /// Step for a single ArrowLeft / ArrowRight press on the fullscreen picture.
+  /// Step for each repeated seek while ArrowLeft / ArrowRight is held.
   ///
-  /// TV remotes have no scrubber to grab, so the left/right keys are the
-  /// primary seek gesture. Matches the ±10s buttons in the control bar.
+  /// TV remotes have no scrubber to grab, so a long left/right press is the
+  /// primary seek gesture. A short press never changes the playback position.
   static const Duration _seekStep = Duration(seconds: 10);
 
-  /// How long the on-picture seek hint stays up after a left/right press.
+  /// How long the on-picture seek hint stays up after a long-press seek step.
   static const Duration _seekHintDuration = Duration(milliseconds: 900);
+
+  /// Holding a direction key waits this long before continuous seeking starts.
+  static const Duration _seekRepeatDelay = Duration(milliseconds: 450);
+
+  /// Continuous seek cadence. Slower than Android's raw key-repeat rate so a
+  /// long press crosses a useful span of the episode without racing to its end.
+  static const Duration _seekRepeatInterval = Duration(milliseconds: 300);
 
   FocusNode? _ownedNode;
   Timer? _idleTimer;
   Timer? _seekHintTimer;
+
+  /// Hold-to-seek scheduler. Extracted so its delay-then-repeat contract can
+  /// be unit-tested without pumping a player; the guard (fullscreen / ready /
+  /// overlay) stays here in the callback because it depends on widget state.
+  late final TvSeekRepeat _seekRepeat = TvSeekRepeat(
+    delay: _seekRepeatDelay,
+    interval: _seekRepeatInterval,
+    onSeek: _repeatSeekStep,
+  );
 
   /// Transient "快进/快退" cue shown over the picture while seeking with the
   /// D-pad. A [ValueNotifier] keeps the ticking timeline from rebuilding it.
@@ -139,7 +160,15 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     debugLabel: 'TvVideoPlayer-controls',
   );
 
-  /// First action in the bar — the landing spot for ArrowDown off the picture.
+  /// Episode entry above the timeline. It is the preferred landing spot when
+  /// controls appear because switching parts is the most common fullscreen TV
+  /// action after seeking.
+  final FocusNode _episodeControlNode = FocusNode(
+    debugLabel: 'TvVideoPlayer-episodes',
+  );
+
+  /// First action in the bottom row — the fallback landing spot for videos
+  /// without a season.
   final FocusNode _firstControlNode = FocusNode(
     debugLabel: 'TvVideoPlayer-control-0',
   );
@@ -147,6 +176,11 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
   /// Fullscreen control bar visibility. Inline never uses the full bar, so
   /// this only matters when [TvVideoPlayer.fullscreen] is true.
   bool _controlsVisible = true;
+
+  /// Set when controls are revealed, consumed once they are laid out. Keeping
+  /// this pending across the loading → ready transition avoids requesting focus
+  /// on a node that has not been attached yet.
+  bool _focusEntryWhenControlsReady = false;
 
   TvPlayerLabels get _labels => TvPlayerLabels.ofLocale();
 
@@ -166,6 +200,7 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     if (widget.primaryFocusNode == null) {
       _ownedNode = FocusNode(debugLabel: 'TvVideoPlayer');
     }
+    _focusEntryWhenControlsReady = widget.fullscreen;
     _startIdle();
   }
 
@@ -182,9 +217,17 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     }
     if (oldWidget.fullscreen != widget.fullscreen) {
       // Entering fullscreen starts with the bar visible and a fresh idle
-      // window; leaving it cancels any pending hide.
+      // window; leaving it cancels any pending hide and seek gesture.
+      _cancelSeekRepeat();
       _controlsVisible = true;
+      _focusEntryWhenControlsReady = widget.fullscreen;
       _startIdle();
+    }
+    if (widget.overlayOpen && !oldWidget.overlayOpen) {
+      // The episode sheet owns the remote while it is open. A key held as it
+      // opened must not keep seeking behind the modal list.
+      _cancelSeekRepeat();
+      _focusEntryWhenControlsReady = false;
     }
   }
 
@@ -193,9 +236,11 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     _idleTimer?.cancel();
     _confirmTimer?.cancel();
     _seekHintTimer?.cancel();
+    _cancelSeekRepeat();
     _seekHint.dispose();
     _ownedNode?.dispose();
     _controlsGroupNode.dispose();
+    _episodeControlNode.dispose();
     _firstControlNode.dispose();
     super.dispose();
   }
@@ -207,15 +252,37 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
   /// is moving focus between control-bar buttons.
   void _seekOnPicture(bool forward) {
     _wake();
-    if (!controller.isReady) return;
+    if (!controller.isReady || widget.overlayOpen) return;
     controller.seekBy(forward ? _seekStep : -_seekStep);
-    _seekHint.value = _SeekHint(forward: forward, label: forward ? _labels.seekForwardHint : _labels.seekBackHint);
+    _seekHint.value = _SeekHint(
+      forward: forward,
+      label: forward ? _labels.seekForwardHint : _labels.seekBackHint,
+    );
     _seekHintTimer?.cancel();
     _seekHintTimer = Timer(_seekHintDuration, () {
       if (!mounted) return;
       _seekHint.value = null;
     });
   }
+
+  /// Arms the hold-to-seek scheduler. Nothing seeks until its delay elapses.
+  void _startSeekRepeat(bool forward) => _seekRepeat.start(forward);
+
+  /// One repeat tick. The widget-state guard lives here rather than in
+  /// [TvSeekRepeat] so that class stays a pure, unit-testable timer; a failed
+  /// guard tears down the whole gesture.
+  void _repeatSeekStep(bool forward) {
+    if (!mounted ||
+        !widget.fullscreen ||
+        widget.overlayOpen ||
+        !controller.isReady) {
+      _seekRepeat.cancel();
+      return;
+    }
+    _seekOnPicture(forward);
+  }
+
+  void _cancelSeekRepeat() => _seekRepeat.cancel();
 
   /// (Re)start the fullscreen idle countdown. No-op for the inline preview,
   /// which never shows the full control bar.
@@ -230,25 +297,30 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
         _startIdle();
         return;
       }
-      // The remote is on the bar: hiding it out from under the user would
-      // both lose their place and drop the focus ring. Wait another window.
-      if (_controlsGroupNode.hasFocus) {
+      // The remote is on a bottom-row action: hiding the bar would lose the
+      // user's place and focus ring. The episode entry is different — controls
+      // now focus it automatically on every reveal, so it must still yield to
+      // the idle timeout or the bar would never disappear on its own.
+      if (_controlsGroupNode.hasFocus && !_episodeControlNode.hasFocus) {
         _startIdle();
         return;
       }
       setState(() => _controlsVisible = false);
+      _focusEntryWhenControlsReady = false;
       // The bar's buttons are gone: hand the remote back to the surface so a
       // direction key can wake the controls again.
       if (_surfaceNode.context != null) _surfaceNode.requestFocus();
     });
   }
 
-  /// Moves the remote onto the first control, after the bar has been laid out.
+  /// Moves the remote onto the episode entry, or the first bottom-row action
+  /// when the current video has no season.
   void _focusFirstControl() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _firstControlNode.requestFocus();
-    });
+    final FocusNode target = widget.onToggleEpisodes != null
+        ? _episodeControlNode
+        : _firstControlNode;
+    if (target.context == null) return;
+    target.requestFocus();
   }
 
   /// Hands the remote back to the picture from a control or the button.
@@ -262,7 +334,11 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
   /// remote activity (direction/confirm key) or a control activation.
   void _wake() {
     if (!widget.fullscreen) return;
-    if (!_controlsVisible && mounted) setState(() => _controlsVisible = true);
+    final bool revealed = !_controlsVisible;
+    if (revealed && mounted) {
+      setState(() => _controlsVisible = true);
+      _focusEntryWhenControlsReady = true;
+    }
     _startIdle();
   }
 
@@ -315,44 +391,79 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     return Focus(
       focusNode: _surfaceNode,
       autofocus: widget.autofocus,
+      onFocusChange: (bool focused) {
+        // Moving between controls keeps hasFocus true; only leaving the whole
+        // player cancels a seek that is still waiting for its repeat delay.
+        if (!focused) _cancelSeekRepeat();
+      },
       onKeyEvent: (FocusNode node, KeyEvent event) {
-        // Any remote activity on the surface reveals the (idle-hidden) fullscreen
-        // controls and restarts the countdown. Do it on keydown only.
+        final LogicalKeyboardKey key = event.logicalKey;
+        final bool keyDown = event is KeyDownEvent;
+        final bool keyRepeat = event is KeyRepeatEvent;
+        final bool seekKey = _isSeekKey(key);
+
+        // Any remote activity reveals the idle-hidden controls and restarts the
+        // countdown. Repeats count too, so holding a direction key never lets
+        // the bar disappear midway through a seek.
         if (widget.fullscreen &&
-            event is KeyDownEvent &&
+            (keyDown || keyRepeat) &&
             node.hasFocus &&
-            _isRemoteActivity(event.logicalKey)) {
+            _isRemoteActivity(key)) {
           _wake();
         }
+
+        if (event is KeyUpEvent && seekKey && _seekRepeat.isActive) {
+          _cancelSeekRepeat();
+          return KeyEventResult.handled;
+        }
+
         // The picture covers its whole pane, so Flutter's geometric traversal
         // finds no sibling "below"/"to the right" of it — everything the remote
         // can reach lives *inside* this rectangle. Hand focus over by node
         // instead of relying on the default policy.
-        if (event is KeyDownEvent) {
-          final LogicalKeyboardKey key = event.logicalKey;
+        if (keyDown || keyRepeat) {
+          if (keyDown && !seekKey) _cancelSeekRepeat();
+
           // Menu is handled before the focus check: while the control bar owns
           // the remote the surface itself is not the focused node, and the key
           // still has to work from there (it is the only way back out of the
           // sheet when the user opened it from a control).
-          if (widget.fullscreen &&
+          if (keyDown &&
+              widget.fullscreen &&
               key == LogicalKeyboardKey.contextMenu &&
               widget.onToggleEpisodes != null) {
             widget.onToggleEpisodes!.call();
             return KeyEventResult.handled;
           }
-          if (node.hasFocus) {
-            if (widget.fullscreen) {
-              // Left/right on the picture is the TV-native seek gesture: a
-              // remote has no scrubber to grab. Consume it only when ready so
-              // a failed/loading picture still lets the D-pad move focus out.
-              // While a control-bar button owns the remote, node.hasFocus is
-              // false and these keys keep moving focus between buttons.
-              if ((key == LogicalKeyboardKey.arrowLeft ||
-                      key == LogicalKeyboardKey.arrowRight) &&
-                  controller.isReady) {
-                _seekOnPicture(key == LogicalKeyboardKey.arrowRight);
-                return KeyEventResult.handled;
+
+          final bool surfaceOwnsRemote =
+              FocusManager.instance.primaryFocus == _surfaceNode;
+          if (widget.fullscreen &&
+              seekKey &&
+              controller.isReady &&
+              !widget.overlayOpen) {
+            if (surfaceOwnsRemote) {
+              if (keyDown) {
+                // A tap does nothing. Only crossing the hold delay starts the
+                // first ten-second jump; raw OS key-repeat never seeks directly.
+                _startSeekRepeat(key == LogicalKeyboardKey.arrowRight);
               }
+              return KeyEventResult.handled;
+            }
+            if (keyDown) {
+              // On a control, preserve normal short-press focus traversal but
+              // arm the same long-press seek. This is what lets the auto-focused
+              // episode entry seek without first sending the remote to a button.
+              _startSeekRepeat(key == LogicalKeyboardKey.arrowRight);
+            } else if (keyRepeat) {
+              return KeyEventResult.handled;
+            }
+          }
+
+          // Only primaryFocus tells the picture apart from a focused child
+          // control; node.hasFocus is true for both.
+          if (surfaceOwnsRemote) {
+            if (widget.fullscreen) {
               if (key == LogicalKeyboardKey.arrowDown ||
                   key == LogicalKeyboardKey.arrowUp) {
                 _wake();
@@ -371,11 +482,13 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
           }
         }
         // Only the surface itself consumes confirm; a focused child control has
-        // already handled its own key by the time the event bubbles here.
-        if (!node.hasFocus || !isTvConfirmKey(event.logicalKey)) {
+        // already handled its own key by the time the event bubbles here. Use
+        // primaryFocus for the same reason as the D-pad branch above.
+        if (FocusManager.instance.primaryFocus != _surfaceNode ||
+            !isTvConfirmKey(key)) {
           return KeyEventResult.ignored;
         }
-        if (event is KeyDownEvent) _confirmSurface();
+        if (keyDown) _confirmSurface();
         return KeyEventResult.handled;
       },
       child: GestureDetector(
@@ -387,6 +500,21 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
             child: AnimatedBuilder(
               animation: controller,
               builder: (BuildContext context, Widget? _) {
+                if (widget.fullscreen &&
+                    controller.isReady &&
+                    _controlsVisible &&
+                    _focusEntryWhenControlsReady) {
+                  _focusEntryWhenControlsReady = false;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!mounted ||
+                        !widget.fullscreen ||
+                        widget.overlayOpen ||
+                        !_controlsVisible) {
+                      return;
+                    }
+                    _focusFirstControl();
+                  });
+                }
                 return Stack(
                   fit: StackFit.expand,
                   children: <Widget>[
@@ -396,22 +524,25 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                     if (controller.status == TvPlaybackStatus.failed)
                       _buildFailure(),
                     // Inline keeps the picture completely clean (two OKs
-                    // expand it); fullscreen shows the text bar, auto-hidden
+                    // expand it); fullscreen shows the icon bar, auto-hidden
                     // after idle.
                     if (controller.isReady &&
                         widget.fullscreen &&
                         _controlsVisible)
                       _buildControls(),
-                    // Seek cue sits above the bar so a left/right press is
-                    // acknowledged even while the controls are idle-hidden.
+                    // Seek cue sits above the bar so a completed long-press
+                    // step is acknowledged even while controls are idle-hidden.
                     if (widget.fullscreen)
                       ValueListenableBuilder<_SeekHint?>(
                         valueListenable: _seekHint,
                         builder:
-                            (BuildContext context, _SeekHint? hint, Widget? _) =>
-                                hint == null
-                                ? const SizedBox.shrink()
-                                : _SeekCue(hint: hint),
+                            (
+                              BuildContext context,
+                              _SeekHint? hint,
+                              Widget? _,
+                            ) => hint == null
+                            ? const SizedBox.shrink()
+                            : _SeekCue(hint: hint),
                       ),
                   ],
                 );
@@ -528,166 +659,206 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
   Widget _buildControls() {
     final TvPlayerLabels labels = _labels;
     final String? title = widget.title?.trim();
-    // A bottom scrim instead of a solid black band: the picture fades into the
-    // controls rather than being cut off by a bar, and nothing below is
-    // repeated at 20px bold. The title stays as one dim line — after an
-    // in-place episode switch it is the only confirmation of what is playing —
-    // but it no longer competes with the picture.
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: <Color>[
-              Color(0x00000000),
-              Color(0x8C000000),
-              Color(0xD6000000),
-            ],
-            stops: <double>[0, 0.5, 1],
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            TvSpacing.lg,
-            TvSpacing.xl + TvSpacing.sm,
-            TvSpacing.lg,
-            TvSpacing.sm,
-          ),
-          // Groups the actions so ArrowUp anywhere in the bar returns to the
-          // picture (the surface covers the whole screen, so the default
-          // directional policy has nothing to hand focus back to).
-          child: Focus(
-            focusNode: _controlsGroupNode,
-            canRequestFocus: false,
-            onKeyEvent: (FocusNode _, KeyEvent event) {
-              if (event is! KeyDownEvent) return KeyEventResult.ignored;
-              if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-                _focusSurface();
-                return KeyEventResult.handled;
-              }
-              return KeyEventResult.ignored;
-            },
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                if (title != null && title.isNotEmpty) ...<Widget>[
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: TvPalette.onBackground.withValues(alpha: 0.72),
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: TvSpacing.xs + 2),
-                ],
-                // Timeline only: the platform republishes a position roughly
-                // twice a second, and neither the video surface nor the action
-                // buttons should rebuild for it.
-                ValueListenableBuilder<TvPlaybackProgress>(
-                  valueListenable: controller.transport,
-                  builder:
-                      (
-                        BuildContext context,
-                        TvPlaybackProgress transport,
-                        Widget? _,
-                      ) => Row(
+    final bool hasEpisodes = widget.onToggleEpisodes != null;
+
+    // Reference-style landscape controls: a quiet timeline across the top and
+    // an icon action row docked to the bottom. The two scrims are separate so
+    // the picture stays unobstructed in the middle.
+    return Focus(
+      focusNode: _controlsGroupNode,
+      canRequestFocus: false,
+      onKeyEvent: (FocusNode _, KeyEvent event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+          _focusSurface();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[Color(0x99000000), Color(0x00000000)],
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  TvSpacing.lg,
+                  TvSpacing.md,
+                  TvSpacing.lg,
+                  TvSpacing.xl,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    if ((title != null && title.isNotEmpty) || hasEpisodes)
+                      Row(
                         children: <Widget>[
-                          // Fixed width + tabular figures: a ticking clock must
-                          // not shuffle the bar every second.
-                          SizedBox(
-                            width: 58,
-                            child: Text(
-                              _formatTime(transport.position),
-                              style: _timeStyle(strong: true),
-                            ),
-                          ),
-                          const SizedBox(width: TvSpacing.sm + 2),
                           Expanded(
-                            child: _ProgressBar(value: transport.fraction),
+                            child: title != null && title.isNotEmpty
+                                ? Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: TvPalette.onBackground.withValues(
+                                        alpha: 0.78,
+                                      ),
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
                           ),
-                          const SizedBox(width: TvSpacing.sm + 2),
-                          SizedBox(
-                            width: 58,
-                            child: Text(
-                              _formatTime(transport.duration),
-                              textAlign: TextAlign.right,
-                              style: _timeStyle(strong: false),
+                          if (hasEpisodes) ...<Widget>[
+                            const SizedBox(width: TvSpacing.sm),
+                            _ControlButton(
+                              icon: Icons.playlist_play_rounded,
+                              semanticLabel: labels.episodes,
+                              focusNode: _episodeControlNode,
+                              onActivate: () {
+                                _wake();
+                                widget.onToggleEpisodes!.call();
+                              },
                             ),
-                          ),
+                          ],
                         ],
                       ),
+                    if ((title != null && title.isNotEmpty) || hasEpisodes)
+                      const SizedBox(height: TvSpacing.xs),
+                    // Only the timeline listens to position ticks; the video
+                    // surface and action row do not rebuild for them.
+                    ValueListenableBuilder<TvPlaybackProgress>(
+                      valueListenable: controller.transport,
+                      builder:
+                          (
+                            BuildContext context,
+                            TvPlaybackProgress transport,
+                            Widget? _,
+                          ) => _ProgressBar(value: transport.fraction),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: TvSpacing.xs + 2),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: <Widget>[
-                      _ControlText(
-                        label: controller.isPlaying
-                            ? labels.pause
-                            : labels.play,
-                        focusNode: _firstControlNode,
-                        // Every control action re-arms the idle timer so the bar
-                        // never vanishes mid-interaction.
-                        onActivate: () {
-                          _wake();
-                          controller.togglePlay();
-                        },
-                      ),
-                      _ControlText(
-                        label: labels.back10,
-                        onActivate: () {
-                          _wake();
-                          controller.seekBy(const Duration(seconds: -10));
-                        },
-                      ),
-                      _ControlText(
-                        label: labels.forward10,
-                        onActivate: () {
-                          _wake();
-                          controller.seekBy(const Duration(seconds: 10));
-                        },
-                      ),
-                      // Speed lives in the controller and cycles on each OK;
-                      // _notify() from the controller rebuilds this label, so
-                      // the bar always shows the rate mpv actually applied.
-                      _ControlText(
-                        label: '${labels.speed} ${formatPlaybackSpeed(controller.speed)}',
-                        onActivate: () {
-                          _wake();
-                          controller.cycleSpeed();
-                        },
-                      ),
-                      if (widget.onToggleEpisodes != null)
-                        _ControlText(
-                          label: labels.episodes,
-                          onActivate: () {
-                            _wake();
-                            widget.onToggleEpisodes!.call();
-                          },
-                        ),
-                      if (onToggleFullscreen != null)
-                        _ControlText(
-                          label: fullscreen
-                              ? labels.exitFullscreen
-                              : labels.fullscreen,
-                          onActivate: onToggleFullscreen!,
-                        ),
-                      if (onExit != null)
-                        _ControlText(label: labels.back, onActivate: onExit!),
-                    ],
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[Color(0x00000000), Color(0xC6000000)],
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  TvSpacing.lg,
+                  TvSpacing.xl,
+                  TvSpacing.lg,
+                  TvSpacing.md,
+                ),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: ValueListenableBuilder<TvPlaybackProgress>(
+                          valueListenable: controller.transport,
+                          builder:
+                              (
+                                BuildContext context,
+                                TvPlaybackProgress transport,
+                                Widget? _,
+                              ) => Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
+                                    _formatTime(transport.position),
+                                    style: _timeStyle(strong: true),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _formatTime(transport.duration),
+                                    style: _timeStyle(strong: false),
+                                  ),
+                                ],
+                              ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: _ControlButton(
+                          icon: controller.isPlaying
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          semanticLabel: controller.isPlaying
+                              ? labels.pause
+                              : labels.play,
+                          focusNode: _firstControlNode,
+                          iconSize: 36,
+                          onActivate: () {
+                            _wake();
+                            controller.togglePlay();
+                          },
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            _ControlButton(
+                              label: formatPlaybackSpeed(controller.speed),
+                              semanticLabel: labels.speed,
+                              onActivate: () {
+                                _wake();
+                                controller.cycleSpeed();
+                              },
+                            ),
+                            if (onToggleFullscreen != null)
+                              _ControlButton(
+                                icon: fullscreen
+                                    ? Icons.fullscreen_exit_rounded
+                                    : Icons.fullscreen_rounded,
+                                semanticLabel: fullscreen
+                                    ? labels.exitFullscreen
+                                    : labels.fullscreen,
+                                onActivate: onToggleFullscreen!,
+                              ),
+                            if (onExit != null)
+                              _ControlButton(
+                                icon: Icons.arrow_back_rounded,
+                                semanticLabel: labels.back,
+                                onActivate: onExit!,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -695,80 +866,91 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
   /// Timeline caption. The position is the one the eye tracks, so it stays at
   /// full strength; the duration is reference information and sits quieter.
   TextStyle _timeStyle({required bool strong}) => TextStyle(
-    color: TvPalette.onBackground.withValues(alpha: strong ? 0.95 : 0.55),
-    fontSize: 15,
+    color: TvPalette.onBackground.withValues(alpha: strong ? 0.95 : 0.58),
+    fontSize: strong ? 17 : 13,
     fontWeight: strong ? FontWeight.w700 : FontWeight.w500,
     fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
   );
 }
 
-/// One action in the bottom bar.
+/// One compact icon/text action in the reference-style control bar.
 ///
-/// Drawn as a translucent pill that only materialises under the remote: over
-/// live video a bare text label has no reliable contrast, and a permanent
-/// button background turns the bar into a wall of boxes. The rim, the fill and
-/// the colour change together, so the focused action is unmistakable from a
-/// sofa without shouting when nothing is focused.
-class _ControlText extends StatefulWidget {
-  const _ControlText({
-    required this.label,
+/// The focused state is a soft fill plus the standard TV rim/glow; unfocused
+/// icons stay bare so the bar does not turn into a row of permanent boxes.
+class _ControlButton extends StatefulWidget {
+  const _ControlButton({
     required this.onActivate,
+    required this.semanticLabel,
+    this.icon,
+    this.label,
     this.focusNode,
-  });
+    this.iconSize = 26,
+  }) : assert(icon != null || label != null);
 
-  final String label;
   final VoidCallback onActivate;
+  final String semanticLabel;
+  final IconData? icon;
+  final String? label;
+  final double iconSize;
 
-  /// Supplied for the first action only, so the surface can land the remote on
-  /// it without leaning on geometric traversal.
+  /// Supplied for the episode entry and play/pause, so the surface can land the
+  /// remote without leaning on geometric traversal.
   final FocusNode? focusNode;
 
   @override
-  State<_ControlText> createState() => _ControlTextState();
+  State<_ControlButton> createState() => _ControlButtonState();
 }
 
-class _ControlTextState extends State<_ControlText> {
+class _ControlButtonState extends State<_ControlButton> {
   bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final Color primary = Theme.of(context).colorScheme.primary;
-    return TvFocusable(
-      focusNode: widget.focusNode,
-      onActivate: widget.onActivate,
-      // The pill below is the focus treatment; TvFocusable's rim would draw a
-      // second, tighter outline on top of it.
-      highlight: false,
-      onFocusChanged: (bool focused) {
-        if (_focused != focused) setState(() => _focused = focused);
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOut,
-        margin: const EdgeInsets.only(right: TvSpacing.xs),
-        padding: const EdgeInsets.symmetric(
-          horizontal: TvSpacing.md + 2,
-          vertical: TvSpacing.sm + 1,
-        ),
-        decoration: BoxDecoration(
-          color: _focused
-              ? primary.withValues(alpha: 0.26)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: _focused ? primary : Colors.transparent,
-            width: 1.5,
+    final Color foreground = _focused
+        ? TvPalette.primary
+        : TvPalette.onBackground.withValues(alpha: 0.92);
+    return Semantics(
+      label: widget.semanticLabel,
+      button: true,
+      child: TvFocusable(
+        focusNode: widget.focusNode,
+        onActivate: widget.onActivate,
+        focusScale: 1.1,
+        rimWidth: 2,
+        rimRadius: 12,
+        glowRadius: 12,
+        glowOpacity: 0.16,
+        revealOnFocus: false,
+        onFocusChanged: (bool focused) {
+          if (_focused != focused) setState(() => _focused = focused);
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOut,
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.label != null ? TvSpacing.md : TvSpacing.sm + 2,
+            vertical: TvSpacing.sm + 2,
           ),
-        ),
-        child: Text(
-          widget.label,
-          style: TextStyle(
+          decoration: BoxDecoration(
             color: _focused
-                ? TvPalette.onBackground
-                : TvPalette.onBackground.withValues(alpha: 0.9),
-            fontSize: 17,
-            fontWeight: _focused ? FontWeight.w700 : FontWeight.w600,
+                ? primary.withValues(alpha: 0.18)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
           ),
+          child: widget.icon != null
+              ? Icon(widget.icon, size: widget.iconSize, color: foreground)
+              : Text(
+                  widget.label!,
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
+                ),
         ),
       ),
     );
@@ -849,7 +1031,7 @@ class _ProgressBar extends StatelessWidget {
 
   final double value;
 
-  static const double _height = 10;
+  static const double _height = 8;
   static const double _stroke = 1;
 
   @override
@@ -858,6 +1040,7 @@ class _ProgressBar extends StatelessWidget {
     return SizedBox(
       height: _height,
       child: Stack(
+        clipBehavior: Clip.none,
         alignment: Alignment.centerLeft,
         children: <Widget>[
           // Hollow capsule: outline only.
@@ -921,11 +1104,15 @@ Widget _noControls(VideoState state) => const SizedBox.shrink();
 
 /// True for the remote keys that should wake the idle-hidden control bar.
 bool _isRemoteActivity(LogicalKeyboardKey key) =>
-    key == LogicalKeyboardKey.arrowLeft ||
-    key == LogicalKeyboardKey.arrowRight ||
+    _isSeekKey(key) ||
     key == LogicalKeyboardKey.arrowUp ||
     key == LogicalKeyboardKey.arrowDown ||
     isTvConfirmKey(key);
+
+/// Left/right are the TV seek gesture; the repeat delay is owned by the player
+/// so raw OS key-repeat speed never controls how far a long press travels.
+bool _isSeekKey(LogicalKeyboardKey key) =>
+    key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowRight;
 
 String _formatTime(Duration value) {
   final int total = value.inSeconds;
@@ -966,9 +1153,7 @@ class _SeekCue extends StatelessWidget {
           decoration: BoxDecoration(
             color: const Color(0xB3000000),
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: TvPalette.primary.withValues(alpha: 0.6),
-            ),
+            border: Border.all(color: TvPalette.primary.withValues(alpha: 0.6)),
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(
