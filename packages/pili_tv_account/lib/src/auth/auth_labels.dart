@@ -39,12 +39,20 @@ class AuthLabels {
   String get favoritesHint => zh ? '收藏夹与视频' : 'Folders and videos';
   String get watchLater => zh ? '稍后再看' : 'Watch later';
   String get watchLaterHint => zh ? '稍后再看列表' : 'Your watch-later list';
-  String get history => zh ? '观看历史' : 'History';
+  // Mirrors PiliPlus' MineTabType.label verbatim (观看记录 / Watch history).
+  String get history => zh ? '观看记录' : 'Watch history';
   String get historyHint => zh ? '最近观看的视频' : 'Recently watched videos';
+  String get subscriptions => zh ? '我的订阅' : 'Subscriptions';
+  String get subscriptionsHint => zh ? '关注的 UP 主与番剧' : 'Creators and shows you follow';
+  String get subscriptionUnavailable =>
+      zh ? '订阅数据暂未接入' : 'Subscriptions are not available yet';
+  String get subscriptionUnavailableHint =>
+      zh ? '当前版本暂不支持查看订阅列表' : 'This build cannot show the subscription list';
   String get libraryLoginHint => zh ? '登录后查看' : 'Sign in to see your list';
   String get noFolders => zh ? '还没有收藏夹' : 'No folders yet';
   String get videos => zh ? '个视频' : 'videos';
   String get backToFolders => zh ? '返回收藏夹' : 'Folders';
+  String get uid => zh ? 'UID' : 'UID';
 
   /// Shown when an action needs an account and the user cancelled the prompt.
   String get signInRequired => zh ? '该操作需要登录' : 'Sign in to use this';

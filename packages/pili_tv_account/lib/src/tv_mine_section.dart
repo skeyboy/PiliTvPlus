@@ -45,8 +45,16 @@ class TvMineSection extends ConsumerStatefulWidget {
 }
 
 class _TvMineSectionState extends ConsumerState<TvMineSection> {
+  /// Destination order mirrors PiliPlus' `MineTabType`: favourite first (its
+  /// default tab), then history, watch later and subscriptions — the settings
+  /// row stays last because it is a TV-only destination, not a library tab.
+  static const int _favoritesIndex = 0;
+  static const int _historyIndex = 1;
+  static const int _watchLaterIndex = 2;
+  static const int _subscriptionsIndex = 3;
+
   /// Index of the settings entry inside [_destinations].
-  static const int _settingsIndex = 3;
+  static const int _settingsIndex = 4;
 
   /// Fixed width of the left destination rail.
   static const double _railWidth = 300;
@@ -62,8 +70,11 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   int _selected = 0;
 
   final FocusNode _favoritesNode = FocusNode(debugLabel: 'TvMine-favorites');
-  final FocusNode _watchLaterNode = FocusNode(debugLabel: 'TvMine-watchLater');
   final FocusNode _historyNode = FocusNode(debugLabel: 'TvMine-history');
+  final FocusNode _watchLaterNode = FocusNode(debugLabel: 'TvMine-watchLater');
+  final FocusNode _subscriptionsNode = FocusNode(
+    debugLabel: 'TvMine-subscriptions',
+  );
   final FocusNode _settingsNode = FocusNode(debugLabel: 'TvMine-settings');
   final FocusNode _signOutNode = FocusNode(debugLabel: 'TvMine-signOut');
   final FocusNode _loginNode = FocusNode(debugLabel: 'TvMine-login');
@@ -85,8 +96,9 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   @override
   void dispose() {
     _favoritesNode.dispose();
-    _watchLaterNode.dispose();
     _historyNode.dispose();
+    _watchLaterNode.dispose();
+    _subscriptionsNode.dispose();
     _settingsNode.dispose();
     _signOutNode.dispose();
     _loginNode.dispose();
@@ -122,16 +134,22 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
       hint: _labels.favoritesHint,
     ),
     _MineEntry(
+      icon: Icons.history,
+      selectedIcon: Icons.history,
+      label: _labels.history,
+      hint: _labels.historyHint,
+    ),
+    _MineEntry(
       icon: Icons.watch_later_outlined,
       selectedIcon: Icons.watch_later,
       label: _labels.watchLater,
       hint: _labels.watchLaterHint,
     ),
     _MineEntry(
-      icon: Icons.history,
-      selectedIcon: Icons.history,
-      label: _labels.history,
-      hint: _labels.historyHint,
+      icon: Icons.subscriptions_outlined,
+      selectedIcon: Icons.subscriptions,
+      label: _labels.subscriptions,
+      hint: _labels.subscriptionsHint,
     ),
     _MineEntry(
       icon: Icons.settings_outlined,
@@ -149,7 +167,7 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     return TvPageRoot(
       child: TvBackScope(
         onBack: () {
-          if (_selected == 0 && _activeFolder != null) {
+          if (_selected == _favoritesIndex && _activeFolder != null) {
             _closeFolder();
             return true;
           }
@@ -239,6 +257,16 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
                         if (session.vipStatus > 0) ...<Widget>[
                           const SizedBox(width: TvSpacing.xs),
                           _buildVipBadge(),
+                        ],
+                        if (session.mid > 0) ...<Widget>[
+                          const SizedBox(width: TvSpacing.sm),
+                          Text(
+                            '${_labels.uid}: ${session.mid}',
+                            style: const TextStyle(
+                              color: TvPalette.onBackgroundMuted,
+                              fontSize: 13,
+                            ),
+                          ),
                         ],
                       ],
                     ),
@@ -598,9 +626,10 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   }
 
   FocusNode _nodeForDestination(int index) => switch (index) {
-    0 => _favoritesNode,
-    1 => _watchLaterNode,
-    2 => _historyNode,
+    _favoritesIndex => _favoritesNode,
+    _historyIndex => _historyNode,
+    _watchLaterIndex => _watchLaterNode,
+    _subscriptionsIndex => _subscriptionsNode,
     _ => _settingsNode,
   };
 
@@ -740,16 +769,34 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   Widget _buildLibraryPreview(_MineEntry entry) {
     final AuthSession session = ref.watch(authSessionProvider);
     if (!session.isLogin) return _buildSignInPrompt(entry);
-    if (_selected == 0 && _activeFolder == null) {
+    // The TV data layer has no subscription endpoint (only favourites, watch
+    // later and history). Disclose that plainly instead of showing an empty or
+    // — worse — a fake list.
+    if (_selected == _subscriptionsIndex) {
+      return _buildSubscriptionsUnavailable();
+    }
+    if (_selected == _favoritesIndex && _activeFolder == null) {
       return _buildFoldersPreview();
     }
     final UserFeedKey key = switch (_selected) {
-      0 => (kind: UserFeedKind.favorites, id: _activeFolder?.id ?? 0),
-      1 => (kind: UserFeedKind.watchLater, id: 0),
-      _ => (kind: UserFeedKind.history, id: 0),
+      _historyIndex => (kind: UserFeedKind.history, id: 0),
+      _watchLaterIndex => (kind: UserFeedKind.watchLater, id: 0),
+      _ => (kind: UserFeedKind.favorites, id: _activeFolder?.id ?? 0),
     };
     return _buildVideoFeedPreview(entry, key);
   }
+
+  /// Honest disclosure for the subscription destination: the entry exists on
+  /// PC, but this TV build has no data source behind it. No focusable decoy is
+  /// added — the remote simply stays on the rail, which is the only actionable
+  /// place in the pane.
+  Widget _buildSubscriptionsUnavailable() => _panel(
+    child: _centerStatus(
+      Icons.subscriptions_outlined,
+      _labels.subscriptionUnavailable,
+      subtitle: _labels.subscriptionUnavailableHint,
+    ),
+  );
 
   Widget _buildSignInPrompt(_MineEntry entry) => _panel(
     child: Center(

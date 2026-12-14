@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pili_tv_core/pili_tv_core.dart';
 import 'package:pili_tv_data/pili_tv_data.dart';
+import 'package:pili_tv_account/src/auth/auth_labels.dart';
 import 'package:pili_tv_account/src/providers/auth_providers.dart';
 
 class FakeAuthRepository implements AuthRepository {
@@ -32,6 +33,18 @@ class FakeAuthRepository implements AuthRepository {
 }
 
 void main() {
+  test('mine destinations align with PiliPlus MineTabType labels', () {
+    const zh = AuthLabels(zh: true);
+    // PiliPlus: favorite 我的收藏 / history 观看记录 / later 稍后再看 /
+    // sub 我的订阅. Favourite is the default (first) destination.
+    expect(zh.favorites, '我的收藏');
+    expect(zh.history, '观看记录');
+    expect(zh.watchLater, '稍后再看');
+    expect(zh.subscriptions, '我的订阅');
+    // No fake subscription data is promised on TV.
+    expect(zh.subscriptionUnavailable, contains('暂未接入'));
+  });
+
   test(
     'nav decodes nested profile and keeps persisted sessions compatible',
     () {
