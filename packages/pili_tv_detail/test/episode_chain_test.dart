@@ -9,6 +9,16 @@ VideoSeasonEpisode _episode(String bvid, int index) => VideoSeasonEpisode(
 );
 
 void main() {
+  group('initialDetailTabIndex (right-pane entry tab)', () {
+    test('opens on 剧集 when the video has a season', () {
+      expect(initialDetailTabIndex(hasSeason: true), 0);
+    });
+
+    test('opens on 相关推荐 when there is no season to show', () {
+      expect(initialDetailTabIndex(hasSeason: false), 1);
+    });
+  });
+
   group('nextEpisodeBvid (season auto-play ordering)', () {
     final List<VideoSeasonEpisode> season = <VideoSeasonEpisode>[
       _episode('BV1', 1),

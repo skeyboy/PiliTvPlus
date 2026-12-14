@@ -130,6 +130,18 @@ class TvPlaybackController extends ChangeNotifier {
   /// the connection and then stall.
   static const Duration _candidateTimeout = Duration(seconds: 15);
 
+  /// Rates offered by the fullscreen "倍速" control, in cycle order.
+  ///
+  /// Shared with the pure helpers below so the control label and the value
+  /// applied to mpv can never drift apart.
+  static const List<double> playbackSpeeds = <double>[
+    1.0,
+    1.25,
+    1.5,
+    2.0,
+    0.75,
+  ];
+
   /// Currently loaded part. Mutable so [switchSource] can replace the stream
   /// in place without tearing down the mpv instance / texture.
   String bvid;
@@ -173,6 +185,15 @@ class TvPlaybackController extends ChangeNotifier {
   /// mpv keeps `playing == true` after end-of-file; this latches the end so the
   /// control bar can show *play* again and resuming restarts from zero.
   bool _completed = false;
+
+  /// Rate chosen through the remote's "倍速" control.
+  ///
+  /// Lives on the controller (not the widget) so it survives an in-place
+  /// episode switch and the inline ↔ fullscreen re-parent. mpv may reject a
+  /// rate on a given stream; [_applyRate] then rolls the label back, while
+  /// [_applySpeed] re-pushes the chosen rate after each new part is opened.
+  double _speed = 1.0;
+  double get speed => _speed;
 
   /// Whether a decoder error was seen during this session.
   ///
@@ -295,6 +316,11 @@ class TvPlaybackController extends ChangeNotifier {
       }
       await _player.play();
       if (stale()) return;
+      // mpv reapplies its defaults on every `open`, including the in-place
+      // episode switch, so a speed chosen on part 1 would silently reset to
+      // 1.0 on part 2. Re-push the user's rate after each successful open.
+      await _applySpeed();
+      if (stale()) return;
       // `playing` is re-read after play() so the first notify carries the real
       // flag instead of the pre-play default.
       _lastPlaying = _player.state.playing;
@@ -358,6 +384,47 @@ class TvPlaybackController extends ChangeNotifier {
       'no video decoder',
     ];
     return signatures.any(text.contains);
+  }
+
+  /// Advances the playback rate to the next entry in [playbackSpeeds].
+  ///
+  /// A no-op while loading/failed: the remote's speed control is hidden in
+  /// those states anyway, and applying a rate before mpv has opened a stream
+  /// would be lost on the next `open`.
+  void cycleSpeed() {
+    if (_status != TvPlaybackStatus.ready) return;
+    final int index = playbackSpeeds.indexOf(_speed);
+    final double next = playbackSpeeds[(index + 1) % playbackSpeeds.length];
+    // Commit optimistically so rapid OK presses each advance one step: waiting
+    // for mpv's Future would make a second press read the stale rate and stall.
+    final double previous = _speed;
+    _speed = next;
+    _notify();
+    unawaited(_applyRate(next, rollbackTo: previous));
+  }
+
+  /// Pushes [value] to mpv, reverting the label if mpv rejects the rate.
+  Future<void> _applyRate(double value, {required double rollbackTo}) async {
+    try {
+      await _player.setRate(value);
+    } catch (_) {
+      // Only roll back if no later press has already advanced past this value.
+      if (!_disposed && _speed == value) {
+        _speed = rollbackTo;
+        _notify();
+      }
+    }
+  }
+
+  /// Re-applies the chosen rate after a stream (re)open. Failure is ignored:
+  /// playback itself is already usable, only the rate falls back to mpv's.
+  Future<void> _applySpeed() async {
+    if (_speed == 1.0) return;
+    try {
+      await _player.setRate(_speed);
+    } catch (_) {
+      // Keep playing at the default rate rather than failing the stream.
+    }
   }
 
   void togglePlay() {
@@ -610,4 +677,28 @@ class TvPlaybackController extends ChangeNotifier {
     unawaited(_player.dispose());
     super.dispose();
   }
+}
+
+/// Index of [speed] in [TvPlaybackController.playbackSpeeds], or -1 when the
+/// rate is unknown (e.g. a stream that reset mpv to a rate we never offered).
+int playbackSpeedIndex(double speed) =>
+    TvPlaybackController.playbackSpeeds.indexOf(speed);
+
+/// The rate after [current] in the cycle, wrapping to 1.0 at the end.
+///
+/// An unknown current rate falls back to 1.0 rather than jumping into the
+/// middle, so an unexpected mpv value still leads to a predictable press.
+double nextPlaybackSpeed(double current) {
+  final List<double> speeds = TvPlaybackController.playbackSpeeds;
+  final int index = speeds.indexOf(current);
+  return speeds[(index + 1) % speeds.length];
+}
+
+/// Compact control-bar label for a rate, with no trailing zeros: `1.0` → `1x`,
+/// `1.25` → `1.25x`. Pure so the label is covered by a unit test.
+String formatPlaybackSpeed(double speed) {
+  final String value = speed == speed.roundToDouble()
+      ? speed.toStringAsFixed(0)
+      : speed.toString();
+  return '${value}x';
 }

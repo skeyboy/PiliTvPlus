@@ -112,8 +112,22 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
   /// second press can be recognised as "enter fullscreen".
   static const Duration _doubleConfirmWindow = Duration(milliseconds: 320);
 
+  /// Step for a single ArrowLeft / ArrowRight press on the fullscreen picture.
+  ///
+  /// TV remotes have no scrubber to grab, so the left/right keys are the
+  /// primary seek gesture. Matches the ±10s buttons in the control bar.
+  static const Duration _seekStep = Duration(seconds: 10);
+
+  /// How long the on-picture seek hint stays up after a left/right press.
+  static const Duration _seekHintDuration = Duration(milliseconds: 900);
+
   FocusNode? _ownedNode;
   Timer? _idleTimer;
+  Timer? _seekHintTimer;
+
+  /// Transient "快进/快退" cue shown over the picture while seeking with the
+  /// D-pad. A [ValueNotifier] keeps the ticking timeline from rebuilding it.
+  final ValueNotifier<_SeekHint?> _seekHint = ValueNotifier<_SeekHint?>(null);
 
   /// Pending single-OK action. Only armed while an inline preview can be
   /// expanded, so fullscreen keeps an immediate play/pause.
@@ -178,10 +192,29 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
   void dispose() {
     _idleTimer?.cancel();
     _confirmTimer?.cancel();
+    _seekHintTimer?.cancel();
+    _seekHint.dispose();
     _ownedNode?.dispose();
     _controlsGroupNode.dispose();
     _firstControlNode.dispose();
     super.dispose();
+  }
+
+  /// Seeks by one [_seekStep] and shows a short on-picture cue.
+  ///
+  /// Only called while the picture itself owns the remote (see the ArrowLeft /
+  /// ArrowRight branch in [build]) so it never steals a left/right press that
+  /// is moving focus between control-bar buttons.
+  void _seekOnPicture(bool forward) {
+    _wake();
+    if (!controller.isReady) return;
+    controller.seekBy(forward ? _seekStep : -_seekStep);
+    _seekHint.value = _SeekHint(forward: forward, label: forward ? _labels.seekForwardHint : _labels.seekBackHint);
+    _seekHintTimer?.cancel();
+    _seekHintTimer = Timer(_seekHintDuration, () {
+      if (!mounted) return;
+      _seekHint.value = null;
+    });
   }
 
   /// (Re)start the fullscreen idle countdown. No-op for the inline preview,
@@ -309,6 +342,17 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
           }
           if (node.hasFocus) {
             if (widget.fullscreen) {
+              // Left/right on the picture is the TV-native seek gesture: a
+              // remote has no scrubber to grab. Consume it only when ready so
+              // a failed/loading picture still lets the D-pad move focus out.
+              // While a control-bar button owns the remote, node.hasFocus is
+              // false and these keys keep moving focus between buttons.
+              if ((key == LogicalKeyboardKey.arrowLeft ||
+                      key == LogicalKeyboardKey.arrowRight) &&
+                  controller.isReady) {
+                _seekOnPicture(key == LogicalKeyboardKey.arrowRight);
+                return KeyEventResult.handled;
+              }
               if (key == LogicalKeyboardKey.arrowDown ||
                   key == LogicalKeyboardKey.arrowUp) {
                 _wake();
@@ -358,6 +402,17 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                         widget.fullscreen &&
                         _controlsVisible)
                       _buildControls(),
+                    // Seek cue sits above the bar so a left/right press is
+                    // acknowledged even while the controls are idle-hidden.
+                    if (widget.fullscreen)
+                      ValueListenableBuilder<_SeekHint?>(
+                        valueListenable: _seekHint,
+                        builder:
+                            (BuildContext context, _SeekHint? hint, Widget? _) =>
+                                hint == null
+                                ? const SizedBox.shrink()
+                                : _SeekCue(hint: hint),
+                      ),
                   ],
                 );
               },
@@ -597,6 +652,16 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                         onActivate: () {
                           _wake();
                           controller.seekBy(const Duration(seconds: 10));
+                        },
+                      ),
+                      // Speed lives in the controller and cycles on each OK;
+                      // _notify() from the controller rebuilds this label, so
+                      // the bar always shows the rate mpv actually applied.
+                      _ControlText(
+                        label: '${labels.speed} ${formatPlaybackSpeed(controller.speed)}',
+                        onActivate: () {
+                          _wake();
+                          controller.cycleSpeed();
                         },
                       ),
                       if (widget.onToggleEpisodes != null)
@@ -871,4 +936,69 @@ String _formatTime(Duration value) {
   return hours > 0
       ? '$hours:${two(minutes)}:${two(seconds)}'
       : '${two(minutes)}:${two(seconds)}';
+}
+
+/// One on-picture seek acknowledgment. Pure data so the widget stays stateless.
+@immutable
+class _SeekHint {
+  const _SeekHint({required this.forward, required this.label});
+
+  final bool forward;
+  final String label;
+}
+
+/// Brief, non-focusable cue in the upper-middle of the picture.
+///
+/// A D-pad seek is invisible on a static frame and the timeline is small from a
+/// sofa; a large arrow + label confirms the key landed. IgnorePointer keeps it
+/// from ever becoming a focus target of its own.
+class _SeekCue extends StatelessWidget {
+  const _SeekCue({required this.hint});
+
+  final _SeekHint hint;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Align(
+        alignment: const Alignment(0, -0.35),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xB3000000),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: TvPalette.primary.withValues(alpha: 0.6),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: TvSpacing.lg,
+              vertical: TvSpacing.sm,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  hint.forward
+                      ? Icons.fast_forward_rounded
+                      : Icons.fast_rewind_rounded,
+                  size: 30,
+                  color: TvPalette.primary,
+                ),
+                const SizedBox(width: TvSpacing.sm),
+                Text(
+                  hint.label,
+                  style: const TextStyle(
+                    color: TvPalette.onBackground,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -153,6 +153,14 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
   final ScrollController _relatedScroll = ScrollController();
   final ScrollController _seasonScroll = ScrollController();
 
+  /// bvid for which the initial right-pane tab has been resolved.
+  ///
+  /// The route declares 剧集 as the initial tab to serve videos with a UP
+  /// collection. Videos without one would otherwise open on an empty 剧集
+  /// pane; we redirect those to 相关推荐 once per video (below), then stop so
+  /// a user who deliberately switches back to 剧集 is never bounced again.
+  String? _initialTabResolvedFor;
+
   /// Fullscreen episode sheet state. The player's "Episodes" control / Menu
   /// key asks the host to set [_showEpisodeSheet]; the sheet is a focusable
   /// overlay that consumes Back before the fullscreen route can pop.
@@ -1090,6 +1098,20 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
       ],
       builder: (BuildContext context, Widget child) {
         final TabsRouter tabs = AutoTabsRouter.of(context);
+        // A video without a season has nothing in the initial 剧集 tab. Point
+        // it at 相关推荐 once so the remote lands on real content, then leave
+        // the user's own tab choice alone for the rest of this video.
+        // Key on the model's bvid, not the route's: after a switch the new
+        // provider is still loading and _lastModel describes the old video.
+        if (_initialTabResolvedFor != model.bvid) {
+          _initialTabResolvedFor = model.bvid;
+          final int initial = initialDetailTabIndex(hasSeason: model.episodes.isNotEmpty);
+          if (initial != 0 && tabs.activeIndex == 0) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) tabs.setActiveIndex(initial);
+            });
+          }
+        }
         // The boundary has to wrap the rail *and* the panel: ArrowLeft off the
         // rail asks `TvPaneBoundary.maybeOf` for the pane on its left, and when
         // the rail sat outside the boundary that lookup found nothing — focus
@@ -1476,6 +1498,13 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
 /// when the season has no next part (not a season, current not found, last
 /// episode, or a blank bvid). Kept pure and top-level so连播 ordering is easy
 /// to test without a running player.
+/// Index of the right-pane tab the remote should open on.
+///
+/// The route marks 剧集 (0) as initial to serve seasons. A video with no UP
+/// collection has nothing there, so it opens on 相关推荐 (1) instead — an
+/// empty first pane wastes a D-pad press and looks broken on a TV.
+int initialDetailTabIndex({required bool hasSeason}) => hasSeason ? 0 : 1;
+
 String? nextEpisodeBvid(
   List<VideoSeasonEpisode> episodes,
   String currentBvid,
