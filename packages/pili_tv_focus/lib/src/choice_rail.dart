@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'focusable.dart';
 import 'pane_boundary.dart';
+import 'reveal.dart';
 
 /// Handle that lets the page move focus onto the rail's current selection.
 class TvChoiceRailController {
@@ -75,11 +76,11 @@ class _TvChoiceRailState extends State<TvChoiceRail> {
   void _reveal(int index) {
     final BuildContext? context = _contexts[index];
     if (context == null || !context.mounted) return;
-    Scrollable.ensureVisible(
+    // Conditional minimal reveal: labels that already fit stay put while the
+    // remote steps between them; only an edge label scrolls into the margin.
+    revealInScrollable(
       context,
-      alignment: 0.5,
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOut,
+      duration: const Duration(milliseconds: 140),
     );
   }
 
@@ -107,8 +108,8 @@ class _TvChoiceRailState extends State<TvChoiceRail> {
     _pendingSelect = null;
     final int index = widget.selectedIndex;
     if (index < 0 || index >= widget.labels.length) return;
+    // Gaining focus runs `_reveal` once through onFocusChanged.
     _node(index).requestFocus();
-    _reveal(index);
   }
 
   @override
@@ -170,13 +171,17 @@ class _TvChoiceRailState extends State<TvChoiceRail> {
                       return KeyEventResult.handled;
                     }
                     _pendingSelect = next;
+                    // onFocusChanged performs the single reveal for `next`.
                     _node(next).requestFocus();
-                    _reveal(next);
                     return KeyEventResult.handled;
                   },
                   child: TvFocusable(
                     key: ValueKey<int>(i),
                     focusNode: _node(i),
+                    // The rail owns its horizontal reveal (and its own
+                    // `_pendingSelect` flow); letting TvFocusable also run a
+                    // reveal would start two scroll animations per press.
+                    revealOnFocus: false,
                     onActivate: () => widget.onChanged?.call(i),
                     // Rail-local moves select a tag; external focus only moves.
                     onFocusChanged: (bool focused) {
@@ -211,7 +216,6 @@ class _TvChoiceRailState extends State<TvChoiceRail> {
                           if (selected == i) return;
                           if (_nodes[i]?.hasFocus ?? false) {
                             _node(selected).requestFocus();
-                            _reveal(selected);
                           }
                         });
                       }

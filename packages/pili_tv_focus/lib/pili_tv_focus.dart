@@ -9,3 +9,4 @@ export 'src/grid.dart';
 export 'src/navigation.dart';
 export 'src/page_root.dart';
 export 'src/pane_boundary.dart';
+export 'src/reveal.dart';

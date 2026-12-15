@@ -376,6 +376,8 @@ class TvShellState extends State<TvShell> {
 
   Widget _buildSearchEntry() => TvFocusable(
     focusNode: _searchFocusNode,
+    // Sits outside the scrolling rail and reveals nothing.
+    revealOnFocus: false,
     // With no sections the search entry is the only sidebar target left.
     autofocus: widget.sections.isEmpty,
     onActivate: () => widget.onSearchActivated?.call(),
@@ -413,14 +415,18 @@ class TvShellState extends State<TvShell> {
   Widget _buildNavItem(int index) {
     final TvShellSection section = widget.sections[index];
     final bool selected = widget.selectedIndex == index;
-    // Builder: `Scrollable.ensureVisible` needs a context inside the rail's
-    // viewport. The sidebar now carries a dozen-plus regions, so the remote
-    // can focus an entry that is scrolled out of sight.
+    // Builder: the reveal needs a context inside the rail's viewport. The
+    // sidebar carries a dozen-plus regions, so the remote can focus an entry
+    // that is scrolled out of sight.
     return Builder(
       builder: (BuildContext itemContext) => Padding(
         padding: const EdgeInsets.only(bottom: TvSpacing.xs),
         child: TvFocusable(
           focusNode: _navNodes[index],
+          // The rail owns its vertical reveal below; TvFocusable's own reveal
+          // would run a second, differently-aligned scroll animation on the
+          // same viewport — the two fought and read as sidebar wobble.
+          revealOnFocus: false,
           // The rail owns the remote on startup; the content pane never
           // autofocuses, so the first destination must claim it.
           autofocus: index == 0,
@@ -428,16 +434,13 @@ class TvShellState extends State<TvShell> {
           onFocusChanged: (bool focused) {
             if (!focused) return;
             widget.onSelect(index);
-            // Deferred: focus can change in the middle of a build, and
-            // `ensureVisible` starts a scroll animation.
+            // Deferred: focus can change in the middle of a build, and the
+            // reveal starts a scroll animation. Only scrolls when the entry
+            // is actually outside the viewport — moving between visible
+            // entries never shifts the rail.
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted || !itemContext.mounted) return;
-              Scrollable.ensureVisible(
-                itemContext,
-                alignment: 0.4,
-                duration: const Duration(milliseconds: 160),
-                curve: Curves.easeOut,
-              );
+              revealInScrollable(itemContext);
             });
           },
           // Selection is expressed by the indicator, icon and label only;

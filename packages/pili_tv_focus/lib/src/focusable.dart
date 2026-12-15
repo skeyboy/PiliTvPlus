@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'navigation.dart';
+import 'reveal.dart';
 
 /// A single semantic / keyboard target; its child is visual only.
 ///
@@ -100,11 +101,10 @@ class _TvFocusableState extends State<TvFocusable> {
     if (!mounted) return;
     setState(() {});
     if (focused && widget.revealOnFocus) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_node.hasFocus) return;
-        await Scrollable.ensureVisible(
+        revealInScrollable(
           context,
-          alignment: 0.5,
           duration: const Duration(milliseconds: 100),
         );
       });

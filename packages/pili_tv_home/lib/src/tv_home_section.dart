@@ -163,7 +163,12 @@ class _TvHomeFeedPageState extends ConsumerState<TvHomeFeedPage> {
   }
 
   Widget _buildFeed(HomeFeedState feed) {
-    if (feed.isLoading && feed.items.isEmpty) {
+    // Idle (`page == 0`) is shown as loading: `load()` only starts in a
+    // post-frame callback, and flashing the empty placeholder in between
+    // would make every first visit blink before the grid appears.
+    if (feed.items.isEmpty &&
+        feed.error == null &&
+        (feed.isLoading || feed.page == 0)) {
       return _status(Icons.hourglass_top, t.common.loading);
     }
     if (feed.error != null && feed.items.isEmpty) {

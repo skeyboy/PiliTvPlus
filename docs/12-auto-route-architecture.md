@@ -54,7 +54,9 @@ AppRouter (RootStackRouter)                         ← L0 根栈
   - 侧栏只在首次访问时构建目标页；焦点扫过中间项只做防抖预览，不预建页面；
   - 首页四个 feed 首次只构建当前 tab，访问过的 tab 留在 indexed stack 中。
 - 侧栏切换用 `SidebarSwitchDebouncer`（110ms）合并连续焦点移动：只有真正停留的目标会 `setActiveIndex`，避免每个途经路由都被 `preload` 构建一遍造成闪烁；`onActivate` 走 `activate()` 立即切换，并在下一帧再找新页的首个可聚焦节点（页面懒建时同步查找会落回旧页）。
-- 侧栏背景清理（`clearBackdrop`）与身份记录（`_noteActive`）都延迟到真正切换时执行，焦点经过条目不会提前清掉当前页背景。
+- 侧栏与首页/分区选择条的滚动揭示统一走 `revealInScrollable`（`pili_tv_focus`）：只有条目真正超出视口边距时才滚动，且只滚最小距离；已可见的条目绝不触发滚动。`TvFocusable` 的默认 `revealOnFocus` 在这两处关闭，避免它与宿主各起一个不同对齐的滚动动画互相拉扯（侧栏/标签条抖动的直接原因）。
+- 侧栏项在焦点移动时只更新焦点环；选中高亮、背景清理、路由切换都在防抖窗口结束时一次完成，不会在途经条目上反复重排。
+- 分区页在子分类仍在加载时先渲染只有“全部”的 `TvChoiceRail` 占位，保持标签条高度，子分类到达时网格不会整体下移；feed 的空闲态（`page == 0`）按加载态显示，首访不再闪一帧空占位再切网格。
 - 内置分区列表 `builtInCategorySections` 让首帧就有完整侧栏与路由，启动时 `categorySectionsProvider` 返回同一列表不触发 `_tabsKey` 更换，首页不重挂载。
 - 每个 feed 使用 `homeFeedProvider(tab)` / `categoryFeedProvider(rid)`，都是 `keepAlive`。切回旧 tab 不重发第一页请求；初始加载只在 provider 为空且没有错误时触发，错误态等待用户按 Retry。
 - 首页 `onExitUp` 通过 `TvHomeRailScope` 找到外层选择条的 controller，把焦点送回当前 tab，不依赖页面索引。

@@ -122,7 +122,10 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            if (subs.isNotEmpty)
+            // Render the rail while sub-categories are still loading too: a
+            // single "全部" chip keeps the rail's height reserved so the grid
+            // does not jump down when the real list arrives a frame later.
+            if (subs.isNotEmpty || asyncSub.isLoading)
               TvChoiceRail(
                 labels: _labels(subs),
                 selectedIndex: _subIndex,
@@ -142,7 +145,12 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
   }
 
   Widget _buildFeed(HomeFeedState feed, CategoryFeedKey key) {
-    if (feed.isLoading && feed.items.isEmpty) {
+    // `page == 0` is the idle state before the post-frame `load()` starts:
+    // treat it as loading so the first frame never flashes the empty
+    // placeholder and then swaps to the grid (or cache) a frame later.
+    if (feed.items.isEmpty &&
+        feed.error == null &&
+        (feed.isLoading || feed.page == 0)) {
       return _status(Icons.hourglass_top, t.common.loading);
     }
     if (feed.error != null && feed.items.isEmpty) {
