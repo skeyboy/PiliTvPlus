@@ -27,5 +27,11 @@ jobs:
       - name: Analyze
         run: flutter analyze
 
+      # packages/pili_tv_cache opens SQLite through dart:ffi on the test host;
+      # the runner image ships libsqlite3.so.0 but not the unversioned
+      # libsqlite3.so symlink that `sqlite3` looks up (provided by -dev).
+      - name: Install SQLite for cache tests
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+
       - name: Test
         run: flutter test $(find apps packages -type d -name test | sort)
