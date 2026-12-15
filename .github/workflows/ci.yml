@@ -38,7 +38,7 @@ jobs:
         run: |
           set -o pipefail
           if ! flutter test $(find apps packages -type d -name test | sort) 2>&1 | tee /tmp/test.log; then
-            tail -n 60 /tmp/test.log | while IFS= read -r line; do
+            grep -nE '\[E\]|Error|Exception|Failed|failed|Unable|libsqlite|sqlite' /tmp/test.log | head -n 20 | while IFS= read -r line; do
               echo "::error title=Test failure::$line"
             done
             exit 1
