@@ -30,6 +30,8 @@ AppRouter (RootStackRouter)                         ← L0 根栈
 关键点：
 
 - **侧栏与右侧内容**：`TvShellPage` 用 `AutoTabsRouter` 托管内容区。侧栏项与 `routes` 由同一份 `List<CategorySection>` 生成，`selectedIndex` 直接取 `TabsRouter.activeIndex`，点击侧栏调用 `setActiveIndex(index)`。不再由页面自己维护选中索引或 `replaceAll`。
+- **侧栏首帧同步**：内置分区常量为 `builtInCategorySections`（`pili_tv_data`）。`TvShellPage` 在 `categorySectionsProvider` 尚未返回时先用它渲染侧栏与路由，provider 解析出同一列表后 `_sectionKey` 不变，不会二次换 key 或重建 `AutoTabsRouter`。
+- **侧栏防抖切换**：焦点在侧栏项上停留 110ms 后才调用 `setActiveIndex`（`SidebarSwitchDebouncer`）；按住方向键扫过多个条目只挂载最后停留的目标页，确认键（OK）立即切换并把焦点送入新页。
 - **首页四个 Tab**：`TvHomeSection` 是首页壳，只负责选择条和 `AutoTabsRouter`；四个 feed 是它的 child routes。推荐 tab 用空路径 `''`，所以 `/home` 就是推荐页。
 - **详情**：保持根栈全屏路由，侧栏不会出现在详情页旁边。详情页内部仍是嵌套路由；右侧评论/相关是 `TvDetailOverviewRoute` 的 child routes，剧集与全屏是 `TvDetailRoute` 的 child routes。
 
@@ -37,7 +39,7 @@ AppRouter (RootStackRouter)                         ← L0 根栈
 
 | 场景 | 操作 | 结果 |
 |---|---|---|
-| 侧栏切换 | `tabsRouter.setActiveIndex(index)` | 内容区切到对应 route；侧栏高亮同源 |
+| 侧栏切换 | 焦点停留 110ms 后 `tabsRouter.setActiveIndex(index)`；OK 立即切换 | 内容区切到对应 route；侧栏高亮同源；扫过中间项不触发挂载 |
 | 首页 Tab 切换 | `TabsRouter.setActiveIndex(index)`（选择条 focus 即触发） | 切到对应 feed route；已在栈中的 tab 保持状态 |
 | 首页/分区打开视频 | `context.router.root.push(TvDetailRoute(bvid: ...))` | 全屏详情压入根栈；底层 shell 保留 |
 | 详情页关闭 | `context.router.root.maybePop()` | 回到进入前的 shell 目标；首页仍停在原 Tab |
@@ -49,8 +51,11 @@ AppRouter (RootStackRouter)                         ← L0 根栈
 ## 3. 加载与状态边界
 
 - 两处 `AutoTabsRouter` 都显式 `lazyLoad: true`：
-  - 侧栏只在首次访问时构建目标页；
+  - 侧栏只在首次访问时构建目标页；焦点扫过中间项只做防抖预览，不预建页面；
   - 首页四个 feed 首次只构建当前 tab，访问过的 tab 留在 indexed stack 中。
+- 侧栏切换用 `SidebarSwitchDebouncer`（110ms）合并连续焦点移动：只有真正停留的目标会 `setActiveIndex`，避免每个途经路由都被 `preload` 构建一遍造成闪烁；`onActivate` 走 `activate()` 立即切换，并在下一帧再找新页的首个可聚焦节点（页面懒建时同步查找会落回旧页）。
+- 侧栏背景清理（`clearBackdrop`）与身份记录（`_noteActive`）都延迟到真正切换时执行，焦点经过条目不会提前清掉当前页背景。
+- 内置分区列表 `builtInCategorySections` 让首帧就有完整侧栏与路由，启动时 `categorySectionsProvider` 返回同一列表不触发 `_tabsKey` 更换，首页不重挂载。
 - 每个 feed 使用 `homeFeedProvider(tab)` / `categoryFeedProvider(rid)`，都是 `keepAlive`。切回旧 tab 不重发第一页请求；初始加载只在 provider 为空且没有错误时触发，错误态等待用户按 Retry。
 - 首页 `onExitUp` 通过 `TvHomeRailScope` 找到外层选择条的 controller，把焦点送回当前 tab，不依赖页面索引。
 - 在线分区列表可能收缩或重排：`_resolveSections()` 先用 `destinationAt()` 把旧的 `activeIndex` 翻译成身份（home / category rid / mine），再按新列表用 `indexFor()` 算出目标索引。rid 列表 fingerprint 变化时换掉 `AutoTabsRouter` 的 GlobalKey，并把目标索引作为 `homeIndex` 传入；被删除的分区回首页，仍存在的 rid 保持选中。
@@ -63,6 +68,8 @@ AppRouter (RootStackRouter)                         ← L0 根栈
 | `apps/tv/lib/app.dart` | `AppRouter` 根表；`TvShellPage` 与侧栏 destinations；`PlaceholderPage` |
 | `apps/tv/lib/src/section_pages.dart` | 分区、我的等 shell 内容页 |
 | `apps/tv/lib/src/shell_destination.dart` | 侧栏目标身份与索引互转（`destinationAt` / `indexFor` / `sectionKeyOf`） |
+| `apps/tv/lib/src/shell_switch.dart` | 侧栏焦点切换防抖（`SidebarSwitchDebouncer`） |
+| `apps/tv/test/shell_switch_test.dart` | 防抖合并 / 停留触发 / 确认立即切换的纯逻辑回归测试 |
 | `apps/tv/test/shell_destination_test.dart` | R14 身份映射的纯逻辑回归测试 |
 | `packages/pili_tv_home/lib/src/home_routes.dart` | 导出 `homeRoutes`，声明首页壳 + 四个子路由 |
 | `packages/pili_tv_home/lib/src/tv_home_section.dart` | 首页壳（选择条 + `AutoTabsRouter`）、feed 页、`TvHomeRailScope` |
@@ -122,7 +129,7 @@ cd packages/pili_tv_detail && fvm dart run build_runner build
 | # | 场景 | 遥控器操作 | 通过标准 |
 |---|---|---|---|
 | R1 | 冷启动默认态 | 启动 App | 侧栏“首页”高亮；首页推荐 Tab 选中；只请求推荐第一页 |
-| R2 | 侧栏切换 | 侧栏上下移动焦点，再按确认 | 焦点移动即切换右侧内容且高亮同步；确认键把焦点送入内容区 |
+| R2 | 侧栏切换 | 侧栏上下移动焦点，再按确认 | 焦点在条目停留 110ms 后切换右侧内容且高亮同步（快速扫过中间项不逐个加载）；确认键立即切换并把焦点送入内容区 |
 | R3 | 首页四 Tab 切换 | 首页选择条左右移动/确认 | 推荐→热门→排行→番剧依次切换；首次访问才加载对应 feed |
 | R4 | Tab 状态保留 | 热门翻到第二页 → 切排行 → 切回热门 | 分页和滚动位置保留；无第一页重新加载闪烁 |
 | R5 | Up 键回路 | 在任一 feed 列表按 Up | 焦点回到当前 Tab 选择条；再按 Right 回到列表 |
@@ -149,4 +156,4 @@ cd packages/pili_tv_detail && fvm dart run build_runner build
 3. `_resolveSections()`：rid fingerprint 变化时更新身份、替换 `AutoTabsRouter` key，并把新索引作为 `homeIndex` 交给新的 tab router。
 4. 所有侧栏切换先调用 `_noteActive(index)`，再 `setActiveIndex(index)`，保证身份始终最新。
 
-代价：分区列表变化时 tab router 会重建，offstage 页的 widget/scroll 状态会重置；`keepAlive` provider 的分页数据不丢。分区列表一般只在启动时刷新一次，这个取舍是可接受的。
+代价：分区列表变化时 tab router 会重建，offstage 页的 widget/scroll 状态会重置；`keepAlive` provider 的分页数据不丢。分区列表一般只在启动时刷新一次，这个取舍是可接受的。启动阶段首帧已用 `builtInCategorySections` 填满列表，`_resolveSections()` 仅在旧列表非空且 rid 指纹变化时才换 key，因此冷启动不会再因为 provider 首次返回而重建首页。

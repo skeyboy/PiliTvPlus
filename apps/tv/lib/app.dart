@@ -17,6 +17,7 @@ import 'package:pili_tv_update/pili_tv_update.dart';
 
 import 'src/section_pages.dart';
 import 'src/shell_destination.dart';
+import 'src/shell_switch.dart';
 
 /// Root router aggregates route tables exported by each feature module.
 ///
@@ -223,17 +224,21 @@ class _TvShellPageState extends ConsumerState<TvShellPage> {
   List<CategorySection> _resolveSections(List<CategorySection> providerSections) {
     final String nextKey = sectionKeyOf(providerSections);
     if (nextKey != _sectionKey) {
-      final TabsRouter? tabsRouter = _tabsKey.currentState?.controller;
-      if (tabsRouter != null && _categorySections.isNotEmpty) {
-        _activeDestination = destinationAt(
-          tabsRouter.activeIndex,
-          _categorySections,
-        );
+      // Before the first list is applied there is no nested router state to
+      // lose: keep the initial key so startup never remounts the home page.
+      if (_categorySections.isNotEmpty) {
+        final TabsRouter? tabsRouter = _tabsKey.currentState?.controller;
+        if (tabsRouter != null) {
+          _activeDestination = destinationAt(
+            tabsRouter.activeIndex,
+            _categorySections,
+          );
+        }
+        // Force a fresh nested router on the next frame; its initial tab is
+        // chosen from the identity-based index computed in build().
+        _tabsKey = GlobalKey<AutoTabsRouterState>();
       }
       _sectionKey = nextKey;
-      // Force a fresh nested router on the next frame; its initial tab is
-      // chosen from the identity-based index computed in build().
-      _tabsKey = GlobalKey<AutoTabsRouterState>();
     }
     _categorySections = providerSections;
     return providerSections;
@@ -260,9 +265,14 @@ class _TvShellPageState extends ConsumerState<TvShellPage> {
       updateControllerProvider,
       (_, UpdateState next) => _maybeOfferUpdate(next),
     );
+    // Seed with the built-in regions so the rail and every destination route
+    // exist on the first frame. The provider resolves to the same list, which
+    // keeps `_sectionKey` stable and avoids remounting the tab router (and
+    // its IndexedStack) right after startup.
     final List<CategorySection> sections = _resolveSections(
       dedupeCategorySections(
-        ref.watch(categorySectionsProvider).value ?? const <CategorySection>[],
+        ref.watch(categorySectionsProvider).value ??
+            builtInCategorySections,
       ),
     );
 
@@ -292,7 +302,11 @@ class _TvShellPageState extends ConsumerState<TvShellPage> {
 }
 
 /// Bridges the scoped [TabsRouter] to the TV rail and its focus panes.
-class _TabsShellView extends StatelessWidget {
+///
+/// Focus moves along the rail preview a destination with a short debounce
+/// ([SidebarSwitchDebouncer]) so sweeping past entries does not mount every
+/// lazy route in between; confirming an entry switches immediately.
+class _TabsShellView extends StatefulWidget {
   const _TabsShellView({
     required this.sections,
     required this.content,
@@ -312,10 +326,42 @@ class _TabsShellView extends StatelessWidget {
   final VoidCallback onOpenAccount;
 
   @override
+  State<_TabsShellView> createState() => _TabsShellViewState();
+}
+
+class _TabsShellViewState extends State<_TabsShellView> {
+  late final SidebarSwitchDebouncer _switcher = SidebarSwitchDebouncer(
+    onSwitch: _commitSwitch,
+  );
+
+  /// Mirrors `TabsRouter.activeIndex` for the latest build.
+  int _activeIndex = 0;
+
+  @override
+  void dispose() {
+    _switcher.dispose();
+    super.dispose();
+  }
+
+  /// Applies [index] to the tab router and keeps the shell identity in sync.
+  void _commitSwitch(int index) {
+    if (!mounted) return;
+    final int count = widget.sections.length;
+    // The account entry is not a tab, and out-of-range indexes are ignored.
+    if (index < 0 || index >= count - 1) return;
+    if (index == _activeIndex) return;
+    widget.shellKey.currentState?.clearBackdrop();
+    widget.onActiveChanged(index);
+    _activeIndex = index;
+    AutoTabsRouter.of(context, watch: false).setActiveIndex(index);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final TabsRouter tabsRouter = AutoTabsRouter.of(context, watch: true);
-    final int count = sections.length;
+    final int count = widget.sections.length;
     final int activeIndex = tabsRouter.activeIndex.clamp(0, count - 1);
+    _activeIndex = activeIndex;
     // The account entry is always the last rail section and never a tab.
     final int accountIndex = count - 1;
 
@@ -323,27 +369,40 @@ class _TabsShellView extends StatelessWidget {
       if (index < 0 || index >= count) return;
       // Focusing the account entry must not steal the tab selection; it only
       // previews nothing, and activating it pushes a page.
-      if (index == accountIndex) return;
-      shellKey.currentState?.clearBackdrop();
-      onActiveChanged(index);
-      tabsRouter.setActiveIndex(index);
+      if (index == accountIndex || index == activeIndex) {
+        _switcher.cancel();
+        return;
+      }
+      _switcher.preview(index);
     }
 
     return TvShell(
-      sections: sections,
+      sections: widget.sections,
       selectedIndex: activeIndex,
       onSelect: select,
       onActivate: (int index) {
         if (index == accountIndex) {
-          onOpenAccount();
+          _switcher.cancel();
+          widget.onOpenAccount();
           return;
         }
-        select(index);
-        shellKey.currentState?.focusContentPane();
+        final bool switching = index != activeIndex;
+        _switcher.activate(index);
+        if (switching) {
+          // The destination may be lazily built on the next frame; wait for
+          // it so focus lands on the incoming page, not the outgoing one.
+          WidgetsBinding.instance.ensureVisualUpdate();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            widget.shellKey.currentState?.focusContentPane();
+          });
+        } else {
+          widget.shellKey.currentState?.focusContentPane();
+        }
       },
       searchHint: Translations.of(context).common.search,
-      onSearchActivated: onSearchActivated,
-      content: content,
+      onSearchActivated: widget.onSearchActivated,
+      content: widget.content,
     );
   }
 }
