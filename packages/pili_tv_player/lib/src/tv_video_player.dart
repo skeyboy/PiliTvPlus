@@ -35,12 +35,13 @@ import 'seek_repeat.dart';
 ///   corner button. Two OK presses in quick succession expand it to fullscreen
 ///   ([_doubleConfirmWindow]); one OK is play/pause.
 /// * Fullscreen: the icon control bar is shown, then auto-hidden after a short
-///   idle period (like flutter_hongguo). Any remote activity brings it back and
-///   focuses the episode entry (or the speed action when there is no season).
-///   ArrowDown moves the remote into the bar, ArrowUp returns to the picture.
+///   idle period (like flutter_hongguo). Any remote activity brings it back.
+///   When it appears on its own the remote lands on the episode entry, or —
+///   with no season — stays on the picture so OK keeps its play/pause meaning;
+///   only an explicit ArrowDown/ArrowUp moves the remote into the action row.
 ///   Only holding left/right seeks, at a TV-friendly interval. While paused,
-///   a large non-focusable play glyph sits in the centre of the picture as a
-///   status cue; the dock's play button remains the actionable target.
+///   a large non-focusable play glyph in the centre of the picture is a pure
+///   status cue; play/pause stays on the surface's OK key.
 ///
 /// Rebuild scopes matter here: the outer [AnimatedBuilder] listens to the
 /// controller, which now only fires on status / playing-flag changes. The
@@ -170,8 +171,9 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     debugLabel: 'TvVideoPlayer-episodes',
   );
 
-  /// First action in the bottom row (the speed button) — the fallback landing
-  /// spot for videos without a season.
+  /// First action in the bottom row (the speed button) — the landing spot when
+  /// the user deliberately moves the remote into the bar on a video that has
+  /// no season.
   final FocusNode _firstControlNode = FocusNode(
     debugLabel: 'TvVideoPlayer-control-0',
   );
@@ -184,6 +186,11 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
   /// this pending across the loading → ready transition avoids requesting focus
   /// on a node that has not been attached yet.
   bool _focusEntryWhenControlsReady = false;
+
+  /// Set by ArrowDown/ArrowUp so the reveal post-frame lands focus in the
+  /// action row instead of the default entry spot. Separates "the user wants
+  /// to drive the buttons" from "controls appeared on their own".
+  bool _enterRowOnReveal = false;
 
   TvPlayerLabels get _labels => TvPlayerLabels.ofLocale();
 
@@ -231,6 +238,7 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
       // opened must not keep seeking behind the modal list.
       _cancelSeekRepeat();
       _focusEntryWhenControlsReady = false;
+      _enterRowOnReveal = false;
     }
   }
 
@@ -316,9 +324,28 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     });
   }
 
-  /// Moves the remote onto the episode entry, or the speed action (first in
-  /// the bottom row) when the current video has no season.
-  void _focusFirstControl() {
+  /// Default landing spot when controls appear on their own (entering
+  /// fullscreen, idle-wake, loading → ready).
+  ///
+  /// Season → episode entry, the most common fullscreen action after seeking.
+  /// Without one, the remote stays on the picture: OK must remain play/pause.
+  /// Parking it on the speed button would make a pause attempt change speed.
+  void _focusEntryControl() {
+    if (widget.onToggleEpisodes != null) {
+      if (_episodeControlNode.context != null) {
+        _episodeControlNode.requestFocus();
+      }
+      return;
+    }
+    _focusSurface();
+  }
+
+  /// Landing spot when the user deliberately enters the bar with ↓/↑.
+  ///
+  /// Season → episode entry; otherwise the first bottom-row action (speed).
+  /// Reaching the row by an explicit key press is exactly when the speed and
+  /// fullscreen actions should be focusable.
+  void _focusRowControl() {
     final FocusNode target = widget.onToggleEpisodes != null
         ? _episodeControlNode
         : _firstControlNode;
@@ -469,9 +496,15 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
             if (widget.fullscreen) {
               if (key == LogicalKeyboardKey.arrowDown ||
                   key == LogicalKeyboardKey.arrowUp) {
+                final bool wasVisible = _controlsVisible;
                 _wake();
                 if (controller.isReady && _controlsVisible) {
-                  _focusFirstControl();
+                  // An explicit ↓/↑ means "take the remote into the bar".
+                  // If this key just revealed the bar, its buttons are not
+                  // mounted yet — hand the intent to the reveal post-frame.
+                  // Otherwise focus straight away and leave no stale flag.
+                  if (!wasVisible) _enterRowOnReveal = true;
+                  _focusRowControl();
                 }
                 return KeyEventResult.handled;
               }
@@ -508,6 +541,11 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                     _controlsVisible &&
                     _focusEntryWhenControlsReady) {
                   _focusEntryWhenControlsReady = false;
+                  // Consume both flags in the same frame so a reveal that came
+                  // from an explicit ↓/↑ lands in the row, while an automatic
+                  // one uses the default entry spot.
+                  final bool enterRow = _enterRowOnReveal;
+                  _enterRowOnReveal = false;
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (!mounted ||
                         !widget.fullscreen ||
@@ -515,7 +553,11 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                         !_controlsVisible) {
                       return;
                     }
-                    _focusFirstControl();
+                    if (enterRow) {
+                      _focusRowControl();
+                    } else {
+                      _focusEntryControl();
+                    }
                   });
                 }
                 return Stack(
