@@ -38,7 +38,9 @@ import 'seek_repeat.dart';
 ///   idle period (like flutter_hongguo). Any remote activity brings it back and
 ///   focuses the episode entry (or play/pause when there is no season).
 ///   ArrowDown moves the remote into the bar, ArrowUp returns to the picture.
-///   Only holding left/right seeks, at a TV-friendly interval.
+///   Only holding left/right seeks, at a TV-friendly interval. While paused,
+///   a large non-focusable play glyph sits in the centre of the picture as a
+///   status cue; the dock's play button remains the actionable target.
 ///
 /// Rebuild scopes matter here: the outer [AnimatedBuilder] listens to the
 /// controller, which now only fires on status / playing-flag changes. The
@@ -520,6 +522,11 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                   fit: StackFit.expand,
                   children: <Widget>[
                     RepaintBoundary(child: _buildSurface()),
+                    // Paused-state cue: a large play glyph dead-centre so a
+                    // sofa viewer can tell "paused" at a glance. Independent of
+                    // the idle-hidden bar and kept out of the focus chain —
+                    // pausing is a state, not another actionable control.
+                    if (widget.fullscreen) _buildPausedIndicator(),
                     if (controller.status == TvPlaybackStatus.loading)
                       _buildLoading(),
                     if (controller.status == TvPlaybackStatus.failed)
@@ -589,6 +596,44 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+
+  /// Fullscreen-only pause cue in the centre of the picture.
+  ///
+  /// Always mounted (so it can cross-fade) but visible only while a ready
+  /// session is paused and no sheet owns the screen. It is a *status* glyph,
+  /// not a second play button: IgnorePointer keeps the remote on the surface
+  /// (OK still toggles play) and the real focusable action stays in the dock.
+  Widget _buildPausedIndicator() {
+    final bool paused =
+        controller.isReady && !controller.isPlaying && !widget.overlayOpen;
+    return IgnorePointer(
+      child: AnimatedOpacity(
+        opacity: paused ? 1 : 0,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        child: Center(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: const Color(0x99000000),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: TvPalette.onBackground.withValues(alpha: 0.28),
+                width: 1.5,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(TvSpacing.lg + 2),
+              child: Icon(
+                Icons.play_arrow_rounded,
+                size: 64,
+                color: TvPalette.onBackground.withValues(alpha: 0.94),
+              ),
+            ),
+          ),
         ),
       ),
     );
