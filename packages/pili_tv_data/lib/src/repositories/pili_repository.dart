@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:injectable/injectable.dart';
@@ -68,13 +69,54 @@ abstract class PiliRepository {
   /// cannot be resolved, so callers can show a retry affordance instead of an
   /// opaque exception.
   Future<VideoPlayInfo> loadPlayInfo({required String bvid, required int cid});
+
+  // ---- Cache-aware stream API -------------------------------------------
+  //
+  // These emit cached data first (when available) and then the merged network
+  // result, letting the UI render instantly and update in place. Default
+  // implementations simply wrap the Future methods, so any repository that
+  // does not implement caching (tests, the raw network impl) stays valid.
+
+  /// Streams [tab]'s page: cached page first, then merged network data.
+  ///
+  /// The default implementation is a plain one-shot stream; the cache
+  /// decorator overrides it with stale-while-revalidate behaviour.
+  Stream<FeedPage> watchFeed(FeedTab tab, {int page = 1, int pageSize = 20}) =>
+      onceStream(loadFeed(tab, page: page, pageSize: pageSize));
+
+  /// Streams a category feed page: cached first, then merged network data.
+  Stream<FeedPage> watchCategoryFeed(
+    int rid, {
+    int page = 1,
+    int pageSize = 20,
+    int? subRid,
+  }) =>
+      onceStream(
+        loadCategoryFeed(rid, page: page, pageSize: pageSize, subRid: subRid),
+      );
+
+  /// Streams a video detail: cached first, then fresh network data.
+  Stream<VideoDetailModel> watchDetail(String bvid) => onceStream(loadDetail(bvid));
+
+  /// Streams a comment page: cached first, then fresh network data.
+  Stream<CommentPage> watchComments({required int aid, int next = 0}) =>
+      onceStream(loadComments(aid: aid, next: next));
+
+  /// Streams a region's second-level categories: cached first, then fresh.
+  Stream<List<CategorySubcategory>> watchSubCategories(int rid) =>
+      onceStream(loadSubCategories(rid));
+}
+
+/// Wraps a one-shot [Future] as a single-emission [Stream].
+Stream<T> onceStream<T>(Future<T> future) async* {
+  yield await future;
 }
 
 /// Loads the popular/category feeds and video details from the real web API
 /// and falls back to offline samples whenever the API fails.
-@LazySingleton(as: PiliRepository)
-class PiliRepositoryImpl implements PiliRepository {
-  const PiliRepositoryImpl(this._api);
+@LazySingleton()
+class PiliRepositoryImpl extends PiliRepository {
+  PiliRepositoryImpl(this._api);
 
   final PiliApi _api;
 

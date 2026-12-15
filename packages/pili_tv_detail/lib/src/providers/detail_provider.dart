@@ -4,12 +4,16 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'detail_provider.g.dart';
 
-/// Cached detail payload for a single bvid, loaded from the repository
-/// registered in the shared get_it container by `configureDataDependencies()`.
+/// Detail payload stream for a single bvid, loaded from the cache-aware
+/// repository registered by `configureDataDependencies()`.
+///
+/// Emits the cached detail first and then the fresh network detail, so the page
+/// renders instantly on a cold start and updates in place. The UI consumes an
+/// `AsyncValue` via `when`, which is identical for a StreamProvider.
 ///
 /// [keepAlive] preserves the previous non-autoDispose behaviour so switching
-/// between nested detail sections never re-fetches the payload.
+/// between nested detail sections never re-subscribes unnecessarily.
 @Riverpod(keepAlive: true)
-Future<VideoDetailModel> detail(Ref ref, String bvid) async {
-  return getIt<PiliRepository>().loadDetail(bvid);
+Stream<VideoDetailModel> detail(Ref ref, String bvid) {
+  return getIt<PiliRepository>().watchDetail(bvid);
 }

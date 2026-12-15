@@ -8,6 +8,7 @@ part 'home_feed_provider.g.dart';
 class HomeFeedState {
   const HomeFeedState({
     this.items = const <VideoCardModel>[],
+    this.pages = const <int, List<VideoCardModel>>{},
     this.page = 0,
     this.hasMore = true,
     this.isLoading = false,
@@ -15,7 +16,13 @@ class HomeFeedState {
     this.error,
   });
 
+  /// Flattened, ordered cards consumed by the grid.
   final List<VideoCardModel> items;
+
+  /// Per-page cards. Keeping pages keyed lets a stream emit a cached page and
+  /// then a merged network page for the *same* page number without appending
+  /// the same videos twice.
+  final Map<int, List<VideoCardModel>> pages;
   final int page;
   final bool hasMore;
   final bool isLoading;
@@ -24,6 +31,7 @@ class HomeFeedState {
 
   HomeFeedState copyWith({
     List<VideoCardModel>? items,
+    Map<int, List<VideoCardModel>>? pages,
     int? page,
     bool? hasMore,
     bool? isLoading,
@@ -32,6 +40,7 @@ class HomeFeedState {
   }) {
     return HomeFeedState(
       items: items ?? this.items,
+      pages: pages ?? this.pages,
       page: page ?? this.page,
       hasMore: hasMore ?? this.hasMore,
       isLoading: isLoading ?? this.isLoading,
@@ -44,36 +53,26 @@ class HomeFeedState {
 
 /// Paging behaviour shared by the home and category feeds.
 ///
-/// Each concrete notifier only supplies [fetchPage]; the load/append/retry
-/// state machine lives here so the two feeds cannot drift apart.
-///
-/// The mixin stays unconstrained on purpose: codegen Notifiers extend the
-/// internal `$Notifier`, not the public `Notifier`, so the members it relies on
-/// (`state`, `ref`) are declared abstract and satisfied by the generated base.
+/// Each concrete notifier only supplies [watchPage]; the load/append/retry
+/// state machine lives here so the two feeds cannot drift apart. `watchPage`
+/// emits a cached page first and then the merged network page (see
+/// `CachingPiliRepository`); each emission replaces that page's slice, so the
+/// UI shows cached content immediately and updates in place when the network
+/// responds — with no duplicate cards.
 mixin _FeedPaging {
   HomeFeedState get state;
   set state(HomeFeedState value);
   Ref get ref;
 
-  /// Loads one page from the repository.
-  Future<FeedPage> fetchPage(int page);
+  /// Stream of one page: cached snapshot first, merged network result second.
+  Stream<FeedPage> watchPage(int page);
 
-  /// Reset and fetch the first page.
+  /// Reset and subscribe to the first page.
   Future<void> load() async {
     if (state.isLoading || state.isLoadingMore) return;
-    state = const HomeFeedState(isLoading: true);
-    try {
-      final FeedPage result = await fetchPage(1);
-      if (!ref.mounted) return;
-      state = HomeFeedState(
-        items: result.items,
-        page: result.page,
-        hasMore: result.hasMore,
-      );
-    } catch (error) {
-      if (!ref.mounted) return;
-      state = HomeFeedState(error: error);
-    }
+    // Keep existing items visible while the cached page is being read.
+    state = state.copyWith(isLoading: true, error: null);
+    await _consume(1);
   }
 
   /// Append the next page; a no-op while loading or at the end of the feed.
@@ -86,19 +85,39 @@ mixin _FeedPaging {
     }
 
     state = current.copyWith(isLoadingMore: true, error: null);
+    await _consume(current.page + 1);
+  }
+
+  /// Consumes every emission for [page], replacing that page's slice each time
+  /// so cache-then-network emissions update in place rather than append twice.
+  Future<void> _consume(int page) async {
     try {
-      final FeedPage result = await fetchPage(current.page + 1);
-      if (!ref.mounted) return;
-      state = state.copyWith(
-        items: <VideoCardModel>[...state.items, ...result.items],
-        page: result.page,
-        hasMore: result.hasMore,
-        isLoadingMore: false,
-        error: null,
-      );
+      await for (final FeedPage result in watchPage(page)) {
+        if (!ref.mounted) return;
+        final Map<int, List<VideoCardModel>> pages = Map<int, List<VideoCardModel>>.from(
+          state.pages,
+        );
+        pages[result.page] = result.items;
+        final List<int> ordered = pages.keys.toList()..sort();
+        final List<VideoCardModel> flat = <VideoCardModel>[
+          for (final int key in ordered) ...pages[key]!,
+        ];
+        state = HomeFeedState(
+          items: flat,
+          pages: pages,
+          page: result.page,
+          hasMore: result.hasMore,
+          isLoading: false,
+          isLoadingMore: false,
+        );
+      }
     } catch (error) {
       if (!ref.mounted) return;
-      state = state.copyWith(isLoadingMore: false, error: error);
+      state = state.copyWith(
+        isLoading: false,
+        isLoadingMore: false,
+        error: error,
+      );
     }
   }
 
@@ -118,8 +137,8 @@ class HomeFeedNotifier extends _$HomeFeedNotifier with _FeedPaging {
   }
 
   @override
-  Future<FeedPage> fetchPage(int page) =>
-      getIt<PiliRepository>().loadFeed(_tab, page: page);
+  Stream<FeedPage> watchPage(int page) =>
+      getIt<PiliRepository>().watchFeed(_tab, page: page);
 }
 
 /// Identity of a region feed: the top-level region plus an optional
@@ -138,6 +157,6 @@ class CategoryFeedNotifier extends _$CategoryFeedNotifier with _FeedPaging {
   }
 
   @override
-  Future<FeedPage> fetchPage(int page) => getIt<PiliRepository>()
-      .loadCategoryFeed(_key.rid, page: page, subRid: _key.subRid);
+  Stream<FeedPage> watchPage(int page) => getIt<PiliRepository>()
+      .watchCategoryFeed(_key.rid, page: page, subRid: _key.subRid);
 }

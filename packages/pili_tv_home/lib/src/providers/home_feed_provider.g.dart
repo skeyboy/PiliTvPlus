@@ -61,7 +61,7 @@ final class HomeFeedNotifierProvider
   }
 }
 
-String _$homeFeedNotifierHash() => r'b077877fe26c1f6fb5d5588fcff1f0b61a63138a';
+String _$homeFeedNotifierHash() => r'a5286fb5531919d5449ed9e22c50aef860f334a4';
 
 /// Per-tab paging controller backed by [getIt]<[PiliRepository]>.
 
@@ -169,7 +169,7 @@ final class CategoryFeedNotifierProvider
 }
 
 String _$categoryFeedNotifierHash() =>
-    r'bcfa82f274c721c9aa38112a746b8e3c5a2304ca';
+    r'3a11529d2ba7e0aaedba797aae4ac32a15679ac9';
 
 /// Per-region paging controller backed by [getIt]<[PiliRepository]>.
 

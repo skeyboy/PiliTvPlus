@@ -1,0 +1,23 @@
+name: pili_tv_cache
+resolution: workspace
+description: Drift-based SQLite cache for PiliTvPlus network data (stale-while-revalidate).
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.11.0
+  flutter: ">=3.41.0"
+
+dependencies:
+  drift: ^2.36.0
+  drift_flutter: ^0.3.1
+  path_provider: ^2.1.6
+  path: ^1.9.1
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  drift_dev: ^2.36.0
+  build_runner: ^2.16.2

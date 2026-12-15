@@ -74,6 +74,7 @@ String _$categorySectionsHash() => r'e049d8c5f3777e685de2fea9f1e7a250bffa85a1';
 
 /// Second-level regions present in one top-level region's recent uploads.
 ///
+/// Emits the cached sub-category list first, then the freshly derived list.
 /// [keepAlive] matches the sidebar provider: switching sub-tabs must not
 /// refetch the same 50 archives just to rebuild the rail.
 
@@ -82,6 +83,7 @@ final subCategoriesProvider = SubCategoriesFamily._();
 
 /// Second-level regions present in one top-level region's recent uploads.
 ///
+/// Emits the cached sub-category list first, then the freshly derived list.
 /// [keepAlive] matches the sidebar provider: switching sub-tabs must not
 /// refetch the same 50 archives just to rebuild the rail.
 
@@ -90,13 +92,14 @@ final class SubCategoriesProvider
         $FunctionalProvider<
           AsyncValue<List<CategorySubcategory>>,
           List<CategorySubcategory>,
-          FutureOr<List<CategorySubcategory>>
+          Stream<List<CategorySubcategory>>
         >
     with
         $FutureModifier<List<CategorySubcategory>>,
-        $FutureProvider<List<CategorySubcategory>> {
+        $StreamProvider<List<CategorySubcategory>> {
   /// Second-level regions present in one top-level region's recent uploads.
   ///
+  /// Emits the cached sub-category list first, then the freshly derived list.
   /// [keepAlive] matches the sidebar provider: switching sub-tabs must not
   /// refetch the same 50 archives just to rebuild the rail.
   SubCategoriesProvider._({
@@ -122,12 +125,12 @@ final class SubCategoriesProvider
 
   @$internal
   @override
-  $FutureProviderElement<List<CategorySubcategory>> $createElement(
+  $StreamProviderElement<List<CategorySubcategory>> $createElement(
     $ProviderPointer pointer,
-  ) => $FutureProviderElement(pointer);
+  ) => $StreamProviderElement(pointer);
 
   @override
-  FutureOr<List<CategorySubcategory>> create(Ref ref) {
+  Stream<List<CategorySubcategory>> create(Ref ref) {
     final argument = this.argument as int;
     return subCategories(ref, argument);
   }
@@ -143,15 +146,16 @@ final class SubCategoriesProvider
   }
 }
 
-String _$subCategoriesHash() => r'2d418372a633f67b91a43b8cabd5e115538228bd';
+String _$subCategoriesHash() => r'38ebfaae2437df9ed2b487f706e9ef4679022915';
 
 /// Second-level regions present in one top-level region's recent uploads.
 ///
+/// Emits the cached sub-category list first, then the freshly derived list.
 /// [keepAlive] matches the sidebar provider: switching sub-tabs must not
 /// refetch the same 50 archives just to rebuild the rail.
 
 final class SubCategoriesFamily extends $Family
-    with $FunctionalFamilyOverride<FutureOr<List<CategorySubcategory>>, int> {
+    with $FunctionalFamilyOverride<Stream<List<CategorySubcategory>>, int> {
   SubCategoriesFamily._()
     : super(
         retry: null,
@@ -163,6 +167,7 @@ final class SubCategoriesFamily extends $Family
 
   /// Second-level regions present in one top-level region's recent uploads.
   ///
+  /// Emits the cached sub-category list first, then the freshly derived list.
   /// [keepAlive] matches the sidebar provider: switching sub-tabs must not
   /// refetch the same 50 archives just to rebuild the rail.
 

@@ -7,23 +7,24 @@ import '../repositories/pili_repository.dart';
 
 part 'comment_provider.g.dart';
 
-/// Comment page for a video, keyed by the numeric `aid` from video detail.
+/// Comment page stream for a video, keyed by the numeric `aid` from detail.
 ///
-/// The repository never throws; watchers only need to handle the `AsyncValue`
-/// loading state. `aid <= 0` (offline detail fallback) yields an empty,
-/// terminal page without hitting the network.
+/// Emits a cached page first, then the fresh network page. `aid <= 0` (offline
+/// detail fallback) yields an empty, terminal page without hitting the cache
+/// or network. Consumers use `AsyncValue.when`, identical for StreamProvider.
 ///
 /// `keepAlive` preserves the previous non-autoDispose behaviour: the page stays
 /// cached while the user moves between detail sections.
 @Riverpod(keepAlive: true)
-Future<CommentPage> comments(Ref ref, int aid) async {
+Stream<CommentPage> comments(Ref ref, int aid) async* {
   if (aid <= 0) {
-    return const CommentPage(
+    yield const CommentPage(
       items: <CommentItem>[],
       next: 0,
       isEnd: true,
       total: 0,
     );
+    return;
   }
-  return getIt<PiliRepository>().loadComments(aid: aid);
+  yield* getIt<PiliRepository>().watchComments(aid: aid);
 }

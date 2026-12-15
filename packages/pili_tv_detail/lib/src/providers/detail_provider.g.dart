@@ -8,34 +8,46 @@ part of 'detail_provider.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// Cached detail payload for a single bvid, loaded from the repository
-/// registered in the shared get_it container by `configureDataDependencies()`.
+/// Detail payload stream for a single bvid, loaded from the cache-aware
+/// repository registered by `configureDataDependencies()`.
+///
+/// Emits the cached detail first and then the fresh network detail, so the page
+/// renders instantly on a cold start and updates in place. The UI consumes an
+/// `AsyncValue` via `when`, which is identical for a StreamProvider.
 ///
 /// [keepAlive] preserves the previous non-autoDispose behaviour so switching
-/// between nested detail sections never re-fetches the payload.
+/// between nested detail sections never re-subscribes unnecessarily.
 
 @ProviderFor(detail)
 final detailProvider = DetailFamily._();
 
-/// Cached detail payload for a single bvid, loaded from the repository
-/// registered in the shared get_it container by `configureDataDependencies()`.
+/// Detail payload stream for a single bvid, loaded from the cache-aware
+/// repository registered by `configureDataDependencies()`.
+///
+/// Emits the cached detail first and then the fresh network detail, so the page
+/// renders instantly on a cold start and updates in place. The UI consumes an
+/// `AsyncValue` via `when`, which is identical for a StreamProvider.
 ///
 /// [keepAlive] preserves the previous non-autoDispose behaviour so switching
-/// between nested detail sections never re-fetches the payload.
+/// between nested detail sections never re-subscribes unnecessarily.
 
 final class DetailProvider
     extends
         $FunctionalProvider<
           AsyncValue<VideoDetailModel>,
           VideoDetailModel,
-          FutureOr<VideoDetailModel>
+          Stream<VideoDetailModel>
         >
-    with $FutureModifier<VideoDetailModel>, $FutureProvider<VideoDetailModel> {
-  /// Cached detail payload for a single bvid, loaded from the repository
-  /// registered in the shared get_it container by `configureDataDependencies()`.
+    with $FutureModifier<VideoDetailModel>, $StreamProvider<VideoDetailModel> {
+  /// Detail payload stream for a single bvid, loaded from the cache-aware
+  /// repository registered by `configureDataDependencies()`.
+  ///
+  /// Emits the cached detail first and then the fresh network detail, so the page
+  /// renders instantly on a cold start and updates in place. The UI consumes an
+  /// `AsyncValue` via `when`, which is identical for a StreamProvider.
   ///
   /// [keepAlive] preserves the previous non-autoDispose behaviour so switching
-  /// between nested detail sections never re-fetches the payload.
+  /// between nested detail sections never re-subscribes unnecessarily.
   DetailProvider._({
     required DetailFamily super.from,
     required String super.argument,
@@ -59,12 +71,12 @@ final class DetailProvider
 
   @$internal
   @override
-  $FutureProviderElement<VideoDetailModel> $createElement(
+  $StreamProviderElement<VideoDetailModel> $createElement(
     $ProviderPointer pointer,
-  ) => $FutureProviderElement(pointer);
+  ) => $StreamProviderElement(pointer);
 
   @override
-  FutureOr<VideoDetailModel> create(Ref ref) {
+  Stream<VideoDetailModel> create(Ref ref) {
     final argument = this.argument as String;
     return detail(ref, argument);
   }
@@ -80,16 +92,20 @@ final class DetailProvider
   }
 }
 
-String _$detailHash() => r'fd219a005672616b3b130a9960724c3c9acdaff9';
+String _$detailHash() => r'56d98f27488ee45a424cef4c081c89e6dfafb1e5';
 
-/// Cached detail payload for a single bvid, loaded from the repository
-/// registered in the shared get_it container by `configureDataDependencies()`.
+/// Detail payload stream for a single bvid, loaded from the cache-aware
+/// repository registered by `configureDataDependencies()`.
+///
+/// Emits the cached detail first and then the fresh network detail, so the page
+/// renders instantly on a cold start and updates in place. The UI consumes an
+/// `AsyncValue` via `when`, which is identical for a StreamProvider.
 ///
 /// [keepAlive] preserves the previous non-autoDispose behaviour so switching
-/// between nested detail sections never re-fetches the payload.
+/// between nested detail sections never re-subscribes unnecessarily.
 
 final class DetailFamily extends $Family
-    with $FunctionalFamilyOverride<FutureOr<VideoDetailModel>, String> {
+    with $FunctionalFamilyOverride<Stream<VideoDetailModel>, String> {
   DetailFamily._()
     : super(
         retry: null,
@@ -99,11 +115,15 @@ final class DetailFamily extends $Family
         isAutoDispose: false,
       );
 
-  /// Cached detail payload for a single bvid, loaded from the repository
-  /// registered in the shared get_it container by `configureDataDependencies()`.
+  /// Detail payload stream for a single bvid, loaded from the cache-aware
+  /// repository registered by `configureDataDependencies()`.
+  ///
+  /// Emits the cached detail first and then the fresh network detail, so the page
+  /// renders instantly on a cold start and updates in place. The UI consumes an
+  /// `AsyncValue` via `when`, which is identical for a StreamProvider.
   ///
   /// [keepAlive] preserves the previous non-autoDispose behaviour so switching
-  /// between nested detail sections never re-fetches the payload.
+  /// between nested detail sections never re-subscribes unnecessarily.
 
   DetailProvider call(String bvid) =>
       DetailProvider._(argument: bvid, from: this);

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:injectable/injectable.dart';
+import 'package:pili_tv_cache/pili_tv_cache.dart' show AppDatabase, CacheStore;
 import 'package:pili_tv_core/pili_tv_core.dart' show getIt;
 
 import '../api/pili_api.dart';
@@ -78,4 +79,11 @@ abstract class PiliDataModule {
   /// Exchanges the QR `crossDomain?ticket=…` redirect for session cookies.
   @lazySingleton
   LoginTicketResolver loginTicketResolver(Dio dio) => LoginTicketResolver(dio);
+
+  /// SQLite cache database — a single lazy singleton shared by the store.
+  @lazySingleton
+  AppDatabase appDatabase() => AppDatabase();
+
+  @lazySingleton
+  CacheStore cacheStore(AppDatabase db) => CacheStore(db);
 }

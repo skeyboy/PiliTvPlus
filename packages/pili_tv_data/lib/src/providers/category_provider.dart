@@ -21,9 +21,10 @@ Future<List<CategorySection>> categorySections(Ref ref) async {
 
 /// Second-level regions present in one top-level region's recent uploads.
 ///
+/// Emits the cached sub-category list first, then the freshly derived list.
 /// [keepAlive] matches the sidebar provider: switching sub-tabs must not
 /// refetch the same 50 archives just to rebuild the rail.
 @Riverpod(keepAlive: true)
-Future<List<CategorySubcategory>> subCategories(Ref ref, int rid) async {
-  return getIt<PiliRepository>().loadSubCategories(rid);
+Stream<List<CategorySubcategory>> subCategories(Ref ref, int rid) {
+  return getIt<PiliRepository>().watchSubCategories(rid);
 }

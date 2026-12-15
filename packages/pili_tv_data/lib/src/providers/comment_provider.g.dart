@@ -8,11 +8,11 @@ part of 'comment_provider.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// Comment page for a video, keyed by the numeric `aid` from video detail.
+/// Comment page stream for a video, keyed by the numeric `aid` from detail.
 ///
-/// The repository never throws; watchers only need to handle the `AsyncValue`
-/// loading state. `aid <= 0` (offline detail fallback) yields an empty,
-/// terminal page without hitting the network.
+/// Emits a cached page first, then the fresh network page. `aid <= 0` (offline
+/// detail fallback) yields an empty, terminal page without hitting the cache
+/// or network. Consumers use `AsyncValue.when`, identical for StreamProvider.
 ///
 /// `keepAlive` preserves the previous non-autoDispose behaviour: the page stays
 /// cached while the user moves between detail sections.
@@ -20,11 +20,11 @@ part of 'comment_provider.dart';
 @ProviderFor(comments)
 final commentsProvider = CommentsFamily._();
 
-/// Comment page for a video, keyed by the numeric `aid` from video detail.
+/// Comment page stream for a video, keyed by the numeric `aid` from detail.
 ///
-/// The repository never throws; watchers only need to handle the `AsyncValue`
-/// loading state. `aid <= 0` (offline detail fallback) yields an empty,
-/// terminal page without hitting the network.
+/// Emits a cached page first, then the fresh network page. `aid <= 0` (offline
+/// detail fallback) yields an empty, terminal page without hitting the cache
+/// or network. Consumers use `AsyncValue.when`, identical for StreamProvider.
 ///
 /// `keepAlive` preserves the previous non-autoDispose behaviour: the page stays
 /// cached while the user moves between detail sections.
@@ -34,14 +34,14 @@ final class CommentsProvider
         $FunctionalProvider<
           AsyncValue<CommentPage>,
           CommentPage,
-          FutureOr<CommentPage>
+          Stream<CommentPage>
         >
-    with $FutureModifier<CommentPage>, $FutureProvider<CommentPage> {
-  /// Comment page for a video, keyed by the numeric `aid` from video detail.
+    with $FutureModifier<CommentPage>, $StreamProvider<CommentPage> {
+  /// Comment page stream for a video, keyed by the numeric `aid` from detail.
   ///
-  /// The repository never throws; watchers only need to handle the `AsyncValue`
-  /// loading state. `aid <= 0` (offline detail fallback) yields an empty,
-  /// terminal page without hitting the network.
+  /// Emits a cached page first, then the fresh network page. `aid <= 0` (offline
+  /// detail fallback) yields an empty, terminal page without hitting the cache
+  /// or network. Consumers use `AsyncValue.when`, identical for StreamProvider.
   ///
   /// `keepAlive` preserves the previous non-autoDispose behaviour: the page stays
   /// cached while the user moves between detail sections.
@@ -68,12 +68,12 @@ final class CommentsProvider
 
   @$internal
   @override
-  $FutureProviderElement<CommentPage> $createElement(
+  $StreamProviderElement<CommentPage> $createElement(
     $ProviderPointer pointer,
-  ) => $FutureProviderElement(pointer);
+  ) => $StreamProviderElement(pointer);
 
   @override
-  FutureOr<CommentPage> create(Ref ref) {
+  Stream<CommentPage> create(Ref ref) {
     final argument = this.argument as int;
     return comments(ref, argument);
   }
@@ -89,19 +89,19 @@ final class CommentsProvider
   }
 }
 
-String _$commentsHash() => r'e00f224ed8974af17c6fc7f8aef389515b41524c';
+String _$commentsHash() => r'8e0e2501c4b3d5b5d570f91b9f26a964d59fbefe';
 
-/// Comment page for a video, keyed by the numeric `aid` from video detail.
+/// Comment page stream for a video, keyed by the numeric `aid` from detail.
 ///
-/// The repository never throws; watchers only need to handle the `AsyncValue`
-/// loading state. `aid <= 0` (offline detail fallback) yields an empty,
-/// terminal page without hitting the network.
+/// Emits a cached page first, then the fresh network page. `aid <= 0` (offline
+/// detail fallback) yields an empty, terminal page without hitting the cache
+/// or network. Consumers use `AsyncValue.when`, identical for StreamProvider.
 ///
 /// `keepAlive` preserves the previous non-autoDispose behaviour: the page stays
 /// cached while the user moves between detail sections.
 
 final class CommentsFamily extends $Family
-    with $FunctionalFamilyOverride<FutureOr<CommentPage>, int> {
+    with $FunctionalFamilyOverride<Stream<CommentPage>, int> {
   CommentsFamily._()
     : super(
         retry: null,
@@ -111,11 +111,11 @@ final class CommentsFamily extends $Family
         isAutoDispose: false,
       );
 
-  /// Comment page for a video, keyed by the numeric `aid` from video detail.
+  /// Comment page stream for a video, keyed by the numeric `aid` from detail.
   ///
-  /// The repository never throws; watchers only need to handle the `AsyncValue`
-  /// loading state. `aid <= 0` (offline detail fallback) yields an empty,
-  /// terminal page without hitting the network.
+  /// Emits a cached page first, then the fresh network page. `aid <= 0` (offline
+  /// detail fallback) yields an empty, terminal page without hitting the cache
+  /// or network. Consumers use `AsyncValue.when`, identical for StreamProvider.
   ///
   /// `keepAlive` preserves the previous non-autoDispose behaviour: the page stays
   /// cached while the user moves between detail sections.
