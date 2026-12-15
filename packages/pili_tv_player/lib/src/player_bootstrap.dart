@@ -2,8 +2,10 @@ import 'package:media_kit/media_kit.dart';
 
 /// Brings up libmpv for the process.
 ///
-/// Must run once before the first [Player] is constructed — i.e. before the
-/// detail page builds one. Exposed here so the app entry point does not depend
-/// on `media_kit` directly and the requirement stays documented next to the
-/// controllers that need it.
+/// Must run once before the first [Player] is constructed. Called from
+/// [TvPlaybackController] at the moment a detail page first opens a video —
+/// deliberately not from `main()`, because the synchronous dlopen of the
+/// ~11 MB native library is the most expensive step of a cold launch and most
+/// launches never play anything. `MediaKit.ensureInitialized()` is idempotent,
+/// so every later call is a no-op.
 void ensureTvPlayerInitialized() => MediaKit.ensureInitialized();

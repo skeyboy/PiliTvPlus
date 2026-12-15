@@ -86,6 +86,15 @@ class UpdateController extends Notifier<UpdateState> {
   static const String _skippedVersionsKey = 'pili_tv_update_skipped_versions';
   static const Duration _autoCheckInterval = Duration(hours: 6);
 
+  /// Give the home feed a head start before the updater reaches the network.
+  ///
+  /// The shell fires this check from `initState` on every launch. On a slow TV
+  /// link, two requests leaving together make both the first screen of cards
+  /// and the release check slower; a short, non-blocking delay keeps startup
+  /// focused on content. The check is throttled to six hours, so the wait is
+  /// paid at most once per window.
+  static const Duration _startupCheckDelay = Duration(seconds: 3);
+
   CancelToken? _cancelToken;
   bool _busy = false;
 
@@ -100,6 +109,7 @@ class UpdateController extends Notifier<UpdateState> {
   /// Called on every launch but silent on failure: an offline TV should start
   /// exactly as it did before this feature existed.
   Future<void> checkOnStartup() async {
+    await Future<void>.delayed(_startupCheckDelay);
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     final int last = prefs.getInt(_lastCheckKey) ?? 0;
     final int now = DateTime.now().millisecondsSinceEpoch;

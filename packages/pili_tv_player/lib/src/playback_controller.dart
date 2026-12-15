@@ -5,6 +5,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:pili_tv_platform/pili_tv_platform.dart';
 
+import 'player_bootstrap.dart';
 import 'stream_source.dart';
 
 /// Lifecycle state of one playback session.
@@ -90,6 +91,12 @@ class TvPlaybackController extends ChangeNotifier {
     this.startAt = Duration.zero,
     this.onCompleted,
   }) {
+    // Bring up libmpv here, at the only place a [Player] is constructed,
+    // instead of in main(): dlopen'ing the ~11 MB native library is far too
+    // expensive to sit on the cold-start critical path. MediaKit's guard makes
+    // this a no-op after the first session, so multi-episode navigation pays
+    // nothing extra.
+    ensureTvPlayerInitialized();
     _player = Player(
       configuration: const PlayerConfiguration(
         title: 'PiliTvPlus',

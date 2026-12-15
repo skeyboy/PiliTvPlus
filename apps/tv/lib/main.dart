@@ -1,23 +1,27 @@
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pili_tv_core/pili_tv_core.dart';
 import 'package:pili_tv_data/pili_tv_data.dart';
 import 'package:pili_tv_platform/pili_tv_platform.dart';
-import 'package:pili_tv_player/pili_tv_player.dart' show ensureTvPlayerInitialized;
 
 import 'app.dart';
 
 Future<void> main() async {
+  final int startedAt = DateTime.now().millisecondsSinceEpoch;
   WidgetsFlutterBinding.ensureInitialized();
 
   // slang: device locale with typed fallback to English.
   LocaleSettings.useDeviceLocale();
 
-  // libmpv has to be up before the first `Player` is constructed. It is a
-  // synchronous, idempotent no-op after the first call, so it costs nothing to
-  // do it here instead of racing the detail page.
-  ensureTvPlayerInitialized();
+  // NOTE: media_kit bootstrap is deliberately NOT done here any more.
+  // `MediaKit.ensureInitialized()` synchronously dlopens ~11 MB of native
+  // libraries (libmpv/libavcodec/libmediakitandroidhelper) and busy-waits for
+  // the JavaVM. On a 32-bit TV box that is the single most expensive step of a
+  // cold launch, and it used to run before `runApp` on *every* start — even
+  // when the user never opens a video. It now lives at the only `Player`
+  // construction site (TvPlaybackController), where it is paid exactly once
+  // and only when playback is actually requested.
 
   // Two independent, sub-millisecond start-up steps, run together:
   //
@@ -30,6 +34,12 @@ Future<void> main() async {
     TvPlatform.initialize(),
     configureDataDependencies(),
   ]);
+  if (!kReleaseMode) {
+    debugPrint(
+      '[startup] deps ready in '
+      '${DateTime.now().millisecondsSinceEpoch - startedAt}ms',
+    );
+  }
 
   // Frame-budget logging for debug/profile only; a no-op in release.
   if (!kReleaseMode) TvPerfMonitor.start();
@@ -39,4 +49,15 @@ Future<void> main() async {
       child: const ProviderScope(child: PiliTvApp()),
     ),
   );
+
+  // First-frame milestone so a TV with no DevTools attached can still report
+  // time-to-first-frame over logcat. Compiled away in release.
+  if (!kReleaseMode) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      debugPrint(
+        '[startup] first frame in '
+        '${DateTime.now().millisecondsSinceEpoch - startedAt}ms',
+      );
+    });
+  }
 }
