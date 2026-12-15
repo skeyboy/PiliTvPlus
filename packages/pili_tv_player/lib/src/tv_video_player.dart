@@ -36,7 +36,7 @@ import 'seek_repeat.dart';
 ///   ([_doubleConfirmWindow]); one OK is play/pause.
 /// * Fullscreen: the icon control bar is shown, then auto-hidden after a short
 ///   idle period (like flutter_hongguo). Any remote activity brings it back and
-///   focuses the episode entry (or play/pause when there is no season).
+///   focuses the episode entry (or the speed action when there is no season).
 ///   ArrowDown moves the remote into the bar, ArrowUp returns to the picture.
 ///   Only holding left/right seeks, at a TV-friendly interval. While paused,
 ///   a large non-focusable play glyph sits in the centre of the picture as a
@@ -170,8 +170,8 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     debugLabel: 'TvVideoPlayer-episodes',
   );
 
-  /// First action in the bottom row — the fallback landing spot for videos
-  /// without a season.
+  /// First action in the bottom row (the speed button) — the fallback landing
+  /// spot for videos without a season.
   final FocusNode _firstControlNode = FocusNode(
     debugLabel: 'TvVideoPlayer-control-0',
   );
@@ -316,8 +316,8 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     });
   }
 
-  /// Moves the remote onto the episode entry, or the first bottom-row action
-  /// when the current video has no season.
+  /// Moves the remote onto the episode entry, or the speed action (first in
+  /// the bottom row) when the current video has no season.
   void _focusFirstControl() {
     final FocusNode target = widget.onToggleEpisodes != null
         ? _episodeControlNode
@@ -827,24 +827,6 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                       ),
                     ),
                     Expanded(
-                      child: Center(
-                        child: _ControlButton(
-                          icon: controller.isPlaying
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          semanticLabel: controller.isPlaying
-                              ? labels.pause
-                              : labels.play,
-                          focusNode: _firstControlNode,
-                          iconSize: 36,
-                          onActivate: () {
-                            _wake();
-                            controller.togglePlay();
-                          },
-                        ),
-                      ),
-                    ),
-                    Expanded(
                       child: Align(
                         alignment: Alignment.centerRight,
                         child: Row(
@@ -853,6 +835,7 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                             _ControlButton(
                               label: formatPlaybackSpeed(controller.speed),
                               semanticLabel: labels.speed,
+                              focusNode: _firstControlNode,
                               onActivate: () {
                                 _wake();
                                 controller.cycleSpeed();
@@ -909,17 +892,15 @@ class _ControlButton extends StatefulWidget {
     this.icon,
     this.label,
     this.focusNode,
-    this.iconSize = 26,
   }) : assert(icon != null || label != null);
 
   final VoidCallback onActivate;
   final String semanticLabel;
   final IconData? icon;
   final String? label;
-  final double iconSize;
 
-  /// Supplied for the episode entry and play/pause, so the surface can land the
-  /// remote without leaning on geometric traversal.
+  /// Supplied for the episode entry and the first bottom-row action, so the
+  /// surface can land the remote without leaning on geometric traversal.
   final FocusNode? focusNode;
 
   @override
@@ -964,7 +945,7 @@ class _ControlButtonState extends State<_ControlButton> {
             borderRadius: BorderRadius.circular(12),
           ),
           child: widget.icon != null
-              ? Icon(widget.icon, size: widget.iconSize, color: foreground)
+              ? Icon(widget.icon, size: 26, color: foreground)
               : Text(
                   widget.label!,
                   style: TextStyle(
