@@ -172,6 +172,84 @@ void main() {
       expect(exits, 1);
     });
 
+    testWidgets('left on the first column of any row exits the pane', (
+      WidgetTester tester,
+    ) async {
+      int exits = 0;
+      final List<int> focused = <int>[];
+      await tester.pumpWidget(
+        _host(
+          _grid(
+            count: 8,
+            onItemFocused: focused.add,
+            onExitLeft: () => exits++,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Walk to index 4: the first column of the *second* row (4 columns).
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      expect(focused.last, 4);
+
+      // It is a row edge, not a move into the previous row's last cell.
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(exits, 1);
+      expect(focused.last, 4, reason: 'the exit is a hand-off, not a move');
+    });
+
+    testWidgets('a left exit from a later row uses the pane boundary', (
+      WidgetTester tester,
+    ) async {
+      int leftExits = 0;
+      final List<int> focused = <int>[];
+      await tester.pumpWidget(
+        _host(
+          TvPaneBoundary(
+            onExitLeft: () => leftExits++,
+            child: _grid(count: 8, onItemFocused: focused.add),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Second and third rows both start a new band (indices 4 and 8 would
+      // need count >= 12); index 4 is enough to prove row number is ignored.
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      expect(focused.last, 4);
+
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(leftExits, 1);
+      expect(focused.last, 4);
+    });
+
+    testWidgets('left inside a row still moves to the previous cell', (
+      WidgetTester tester,
+    ) async {
+      int exits = 0;
+      final List<int> focused = <int>[];
+      await tester.pumpWidget(
+        _host(
+          _grid(
+            count: 8,
+            onItemFocused: focused.add,
+            onExitLeft: () => exits++,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Reach index 6 (third column, second row), not a row edge.
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      expect(focused.last, 6);
+
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(focused.last, 5, reason: 'a mid-row left stays inside the row');
+      expect(exits, 0, reason: 'no exit hand-off from inside a row');
+    });
+
     testWidgets('up from the first row exits upward', (
       WidgetTester tester,
     ) async {

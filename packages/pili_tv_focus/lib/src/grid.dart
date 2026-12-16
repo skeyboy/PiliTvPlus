@@ -12,7 +12,10 @@ import 'pane_boundary.dart';
 /// last column leaves the pane through [onExitRight] (which falls back to the
 /// enclosing [TvPaneBoundary]) instead of wrapping into the next row. That is
 /// what makes "right, right, right, right again" land back on the sidebar
-/// rather than teleporting the remote to a different row.
+/// rather than teleporting the remote to a different row. Symmetrically, a
+/// left miss on the first column of any row leaves through [onExitLeft] (also
+/// falling back to [TvPaneBoundary]), so the sidebar is reachable from every
+/// row, not just the first cell.
 ///
 /// Before focusing an off-screen cell the grid scrolls it into view and waits
 /// for the frame, so a requested focus is never invisible. Index-keyed nodes
@@ -43,6 +46,12 @@ class TvGrid<T> extends StatefulWidget {
   /// Width / height of one cell. Match it to the tile's real aspect ratio so
   /// rows do not keep a band of empty space above and below each card.
   final double childAspectRatio;
+
+  /// Hands focus out of the pane when pressing left on the first column of any
+  /// row (not just the very first cell).
+  ///
+  /// Defaults to the enclosing [TvPaneBoundary]'s left edge, so a page does
+  /// not have to wire it: on the shell that is the sidebar.
   final VoidCallback? onExitLeft;
 
   /// Hands focus out of the pane when pressing right on the last column (or on
@@ -221,7 +230,11 @@ class _TvGridState<T> extends State<TvGrid<T>> {
               final key = event.logicalKey;
               final int? next;
               if (key == LogicalKeyboardKey.arrowLeft) {
-                if (index == 0) {
+                // Symmetric to the right edge: the first column of *any* row
+                // is a left-edge miss, so the remote reaches the sidebar from
+                // every row instead of only from the very first cell.
+                final bool firstColumn = index % columns == 0;
+                if (firstColumn) {
                   _cancelMoves();
                   _exitLeft(context);
                   return KeyEventResult.handled;
