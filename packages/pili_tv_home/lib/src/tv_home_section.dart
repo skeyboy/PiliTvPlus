@@ -10,6 +10,7 @@ import 'package:pili_tv_focus/pili_tv_focus.dart';
 import 'package:pili_tv_ui/pili_tv_ui.dart';
 
 import 'home_routes.gr.dart';
+import 'last_row.dart' show isInLastRow;
 import 'providers/home_feed_provider.dart';
 
 /// TV home shell: a route-owned choice rail above the active feed page.
@@ -136,9 +137,6 @@ class TvHomeFeedPage extends ConsumerStatefulWidget {
 }
 
 class _TvHomeFeedPageState extends ConsumerState<TvHomeFeedPage> {
-  /// Focus position (measured from the tail) that prefetches the next page.
-  static const int _prefetchThreshold = 3;
-
   static const int _backdropRows = 2;
 
   @override
@@ -358,14 +356,16 @@ class _TvHomeFeedPageState extends ConsumerState<TvHomeFeedPage> {
   }
 
   void _onItemFocused(int index, List<VideoCardModel> videos) {
-    if (index >= videos.length - _prefetchThreshold) {
+    // Row maths must follow the live density, not the compile-time default.
+    // Entering the last row prefetches the next page from any direction; the
+    // provider guards against duplicate or end-of-feed requests.
+    final int columns = TvLayoutSettings.gridColumns.value;
+    if (isInLastRow(index, videos.length, columns)) {
       ref.read(homeFeedProvider(widget.tab).notifier).loadMore();
     }
     // The cover only stays behind the page while the remote is on the first
     // two rows; deeper scrolling returns to the plain background. The shell
     // paints it full-screen, sidebar included.
-    // Row maths must follow the live density, not the compile-time default.
-    final int columns = TvLayoutSettings.gridColumns.value;
     TvBackdropScope.maybeOf(
       context,
     )?.show(index ~/ columns < _backdropRows ? videos[index].coverUrl : null);

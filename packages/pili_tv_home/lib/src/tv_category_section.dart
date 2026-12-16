@@ -9,6 +9,7 @@ import 'package:pili_tv_detail/pili_tv_detail.dart';
 import 'package:pili_tv_focus/pili_tv_focus.dart';
 import 'package:pili_tv_ui/pili_tv_ui.dart';
 
+import 'last_row.dart' show isInLastRow;
 import 'providers/home_feed_provider.dart';
 
 /// TV category section: paged video grid for one sidebar region.
@@ -27,9 +28,6 @@ class TvCategorySection extends ConsumerStatefulWidget {
 }
 
 class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
-  /// Focus position (measured from the tail) that prefetches the next page.
-  static const int _prefetchThreshold = 3;
-
   static const int _backdropRows = 2;
 
   /// Index `0` is the synthetic "all sub-categories" choice.
@@ -351,10 +349,13 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
     List<VideoCardModel> videos,
     CategoryFeedKey key,
   ) {
-    if (index >= videos.length - _prefetchThreshold) {
+    // Entering the last row prefetches the next page from any direction; the
+    // provider guards against duplicate or end-of-feed requests. Row maths
+    // follow the live column count, not a fixed tail threshold.
+    final int columns = TvLayoutSettings.gridColumns.value;
+    if (isInLastRow(index, videos.length, columns)) {
       ref.read(categoryFeedProvider(key).notifier).loadMore();
     }
-    final int columns = TvLayoutSettings.gridColumns.value;
     TvBackdropScope.maybeOf(
       context,
     )?.show(index ~/ columns < _backdropRows ? videos[index].coverUrl : null);
