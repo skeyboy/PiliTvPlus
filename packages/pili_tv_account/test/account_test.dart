@@ -13,6 +13,8 @@ class FakeAuthRepository implements AuthRepository {
   @override
   AuthSession get session => const AuthSession();
   @override
+  Future<AuthSession> restoreLocal() async => session;
+  @override
   Future<AuthSession> restore() async => session;
   @override
   Future<AuthSession> signOut() async => session;

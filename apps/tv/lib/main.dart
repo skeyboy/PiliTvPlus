@@ -34,6 +34,15 @@ Future<void> main() async {
     TvPlatform.initialize(),
     configureDataDependencies(),
   ]);
+
+  // Restore the persisted account before the first frame. authSessionProvider
+  // is lazy and may not be watched until the user opens Mine, so waiting for a
+  // widget to read it would leave the startup feed and every detail request
+  // without the signed-in Cookie. This is local-only (SharedPreferences) and
+  // never blocks on the network; the profile refresh still happens lazily in
+  // AuthSessionNotifier.
+  await getIt<AuthRepository>().restoreLocal();
+
   if (!kReleaseMode) {
     debugPrint(
       '[startup] deps ready in '

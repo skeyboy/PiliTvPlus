@@ -63,7 +63,18 @@ abstract class AuthRepository {
   /// In-memory session, restored from disk at startup.
   AuthSession get session;
 
-  /// Loads the persisted session and refreshes the profile when online.
+  /// Restores the persisted session into memory and injects its cookies into
+  /// the network client, without any network I/O.
+  ///
+  /// Called once before the first frame so every request — including the
+  /// startup feed — carries the signed-in cookie. [restore] can then refresh
+  /// the profile in the background without gating app startup on the network.
+  Future<AuthSession> restoreLocal();
+
+  /// Refreshes the already-restored profile against the account endpoint.
+  ///
+  /// Never logs out on a network failure; only an explicit "not logged in"
+  /// answer from the endpoint drops the session.
   Future<AuthSession> restore();
 
   /// Following / follower / dynamic counters, or `null` when signed out or
@@ -95,7 +106,7 @@ class AuthRepositoryImpl implements AuthRepository {
   AuthSession get session => _session;
 
   @override
-  Future<AuthSession> restore() async {
+  Future<AuthSession> restoreLocal() async {
     final AuthSession stored = await _store.read();
     if (!stored.isLogin || stored.cookies.isEmpty) {
       _session = AuthSessionX.guest;
@@ -103,8 +114,20 @@ class AuthRepositoryImpl implements AuthRepository {
       return _session;
     }
     _session = stored;
+    // Inject before any request leaves: the startup feed and nav both read
+    // these cookies synchronously, so an un-injected jar means a guest feed.
     _cookies.update(stored.cookieHeader);
-    final _ProfileRefresh refreshed = await _refreshProfile(stored);
+    return _session;
+  }
+
+  @override
+  Future<AuthSession> restore() async {
+    // Idempotent: restoreLocal already ran before the first frame. Re-reading
+    // keeps a direct restore() call correct on its own, and re-injecting the
+    // jar is harmless.
+    await restoreLocal();
+    if (!_session.isLogin) return _session;
+    final _ProfileRefresh refreshed = await _refreshProfile(_session);
     if (refreshed.invalid) {
       // The cookie jar is rejected by the account endpoint: keep the guest
       // state instead of spending every later request on a dead session.
