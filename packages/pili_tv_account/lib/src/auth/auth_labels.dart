@@ -34,7 +34,12 @@ class AuthLabels {
   String get experience => zh ? '经验' : 'Experience';
   String get coins => zh ? '硬币' : 'Coins';
   String get vip => zh ? '大会员' : 'VIP';
+
+  /// Annual VIP recolours the nickname in PiliPlus; hard-core members get a
+  /// separate marker next to the level badge.
+  String get seniorVip => zh ? '硬核会员' : 'Senior VIP';
   String get refreshStats => zh ? '刷新' : 'Refresh';
+  String get refreshList => zh ? '刷新列表' : 'Refresh list';
   String get favorites => zh ? '我的收藏' : 'Favourites';
   String get favoritesHint => zh ? '收藏夹与视频' : 'Folders and videos';
   String get watchLater => zh ? '稍后再看' : 'Watch later';

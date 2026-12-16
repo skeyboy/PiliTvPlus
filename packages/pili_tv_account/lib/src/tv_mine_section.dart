@@ -89,6 +89,13 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   final FocusNode _folderBackNode = FocusNode(debugLabel: 'TvMine-folderBack');
   final FocusNode _retryNode = FocusNode(debugLabel: 'TvMine-retry');
 
+  /// Pane headers mirror PiliPlus' per-tab refresh button. Separate nodes keep
+  /// the folder grid and the video feed from ever sharing one attached node.
+  final FocusNode _folderRefreshNode = FocusNode(
+    debugLabel: 'TvMine-folderRefresh',
+  );
+  final FocusNode _feedRefreshNode = FocusNode(debugLabel: 'TvMine-feedRefresh');
+
   /// Set while a favourites folder's videos are shown instead of the folder
   /// list. Back returns to the list before it returns to the rail.
   UserFolder? _activeFolder;
@@ -107,6 +114,8 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     _gridFirstNode.dispose();
     _folderBackNode.dispose();
     _retryNode.dispose();
+    _folderRefreshNode.dispose();
+    _feedRefreshNode.dispose();
     super.dispose();
   }
 
@@ -221,6 +230,10 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
 
   Widget _buildHeader(AuthSession session) {
     final bool loggedIn = session.isLogin;
+    // PiliPlus colours annual VIP nicknames with the VIP colour; the TV palette
+    // uses the same pink accent for that identity marker.
+    final bool annualVip =
+        loggedIn && session.vipStatus > 0 && session.vipType == 2;
     return Row(
       children: <Widget>[
         _buildAvatar(session),
@@ -238,8 +251,8 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
                     : t.mine.guest,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: TvPalette.onBackground,
+                style: TextStyle(
+                  color: annualVip ? TvPalette.primary : TvPalette.onBackground,
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
                 ),
@@ -257,6 +270,10 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
                         if (session.vipStatus > 0) ...<Widget>[
                           const SizedBox(width: TvSpacing.xs),
                           _buildVipBadge(),
+                        ],
+                        if (session.isSeniorMember == 1) ...<Widget>[
+                          const SizedBox(width: TvSpacing.xs),
+                          _buildSeniorBadge(),
                         ],
                         if (session.mid > 0) ...<Widget>[
                           const SizedBox(width: TvSpacing.sm),
@@ -342,7 +359,36 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
               color: TvPalette.onBackgroundMuted,
             ),
     );
-    if (session.isLogin) return circle;
+    if (session.isLogin) {
+      // PiliPlus overlays the VIP icon on the avatar as well as naming it in
+      // the profile row; keep the same cue without covering the face.
+      if (session.vipStatus <= 0) return circle;
+      return Stack(
+        clipBehavior: Clip.none,
+        children: <Widget>[
+          circle,
+          Positioned(
+            right: -2,
+            bottom: -2,
+            child: Container(
+              width: 19,
+              height: 19,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: TvPalette.primary,
+                shape: BoxShape.circle,
+                border: Border.all(color: TvPalette.background, width: 2),
+              ),
+              child: const Icon(
+                Icons.star,
+                size: 11,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
 
     return TvFocusable(
       focusNode: _loginNode,
@@ -573,6 +619,25 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
       style: const TextStyle(
         color: TvPalette.secondary,
         fontSize: 13,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+
+  /// PiliPlus marks senior members on the level picture; the TV profile uses
+  /// a plain `LvN` chip, so the distinct membership gets its own chip.
+  Widget _buildSeniorBadge() => Container(
+    padding: const EdgeInsets.symmetric(horizontal: TvSpacing.sm, vertical: 2),
+    decoration: BoxDecoration(
+      color: TvPalette.surfaceRaised,
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: TvPalette.onBackgroundMuted),
+    ),
+    child: Text(
+      _labels.seniorVip,
+      style: const TextStyle(
+        color: TvPalette.onBackgroundMuted,
+        fontSize: 12,
         fontWeight: FontWeight.w700,
       ),
     ),
@@ -862,6 +927,13 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
                       fontSize: 15,
                     ),
                   ),
+                const SizedBox(width: TvSpacing.sm),
+                _paneIconButton(
+                  node: _folderRefreshNode,
+                  icon: async.isLoading ? Icons.hourglass_top : Icons.refresh,
+                  label: _labels.refreshList,
+                  onActivate: () => ref.invalidate(favFoldersProvider),
+                ),
               ],
             ),
             const SizedBox(height: TvSpacing.sm),
@@ -886,6 +958,7 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
                       spacing: TvSpacing.sm,
                       childAspectRatio: 1.05,
                       firstNode: _gridFirstNode,
+                      onExitUp: () => _folderRefreshNode.requestFocus(),
                       onItemActivate: (int index) =>
                           _openFolder(async.value![index]),
                       itemBuilder:
@@ -958,28 +1031,59 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            if (_activeFolder != null)
-              Row(
-                children: <Widget>[
+            // Every list keeps a titled header with its own refresh target,
+            // the way PiliPlus gives each mine tab a refresh action. Inside a
+            // favourites folder the back target leads the row so Up from the
+            // grid has an obvious place to land.
+            Row(
+              children: <Widget>[
+                if (_activeFolder != null) ...<Widget>[
                   _panelButton(
                     node: _folderBackNode,
                     label: _labels.backToFolders,
                     onActivate: _closeFolder,
                   ),
                   const SizedBox(width: TvSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      _activeFolder!.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: TvPalette.onBackgroundMuted,
-                        fontSize: 15,
-                      ),
+                ],
+                Icon(
+                  _activeFolder != null
+                      ? Icons.folder_open
+                      : entry.selectedIcon,
+                  size: 20,
+                  color: TvPalette.primary,
+                ),
+                const SizedBox(width: TvSpacing.xs),
+                Expanded(
+                  child: Text(
+                    _activeFolder?.name ?? entry.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: TvPalette.onBackground,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                ],
-              ),
+                ),
+                if (_activeFolder != null)
+                  Text(
+                    '${_activeFolder!.count} ${_labels.videos}',
+                    style: const TextStyle(
+                      color: TvPalette.onBackgroundMuted,
+                      fontSize: 13,
+                    ),
+                  ),
+                const SizedBox(width: TvSpacing.sm),
+                _paneIconButton(
+                  node: _feedRefreshNode,
+                  icon: feed.isLoading ? Icons.hourglass_top : Icons.refresh,
+                  label: _labels.refreshList,
+                  onActivate: () => unawaited(
+                    ref.read(userFeedProvider(key).notifier).load(),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: TvSpacing.sm),
             Expanded(
               child: feed.isLoading && feed.items.isEmpty
@@ -1019,8 +1123,18 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
           spacing: TvLayoutSettings.spacingFor(columns),
           childAspectRatio: TvLayoutSettings.aspectRatioFor(columns),
           firstNode: _gridFirstNode,
+          // Up from the first row lands on the pane header; in a folder it
+          // lands on the back button before the refresh control.
+          onExitUp: () => (
+            _activeFolder != null ? _folderBackNode : _feedRefreshNode
+          ).requestFocus(),
           onItemFocused: (int index) {
-            if (index >= feed.items.length - 3 && feed.hasMore) {
+            // A fixed `-3` threshold missed the first cell of the last row in
+            // the compact 4-column layout. Compare rows using the live column
+            // count so arriving from any direction prefetches the next page.
+            final bool lastRow =
+                index ~/ columns >= (feed.items.length - 1) ~/ columns;
+            if (lastRow && feed.hasMore) {
               unawaited(ref.read(userFeedProvider(key).notifier).loadMore());
             }
           },
@@ -1107,6 +1221,34 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
           fontSize: 15,
           fontWeight: FontWeight.w600,
         ),
+      ),
+    ),
+  );
+
+  /// Square icon target used by pane headers; keeps a 48dp D-pad landing area
+  /// while staying visually lighter than the text buttons.
+  Widget _paneIconButton({
+    required FocusNode node,
+    required IconData icon,
+    required String label,
+    required VoidCallback onActivate,
+  }) => Semantics(
+    label: label,
+    button: true,
+    child: TvFocusable(
+      focusNode: node,
+      rimRadius: 10,
+      onActivate: onActivate,
+      child: Container(
+        width: 48,
+        height: 48,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: TvPalette.surfaceRaised,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: TvPalette.outline),
+        ),
+        child: Icon(icon, size: 20, color: TvPalette.onBackgroundMuted),
       ),
     ),
   );
@@ -1298,14 +1440,16 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   /// Focuses the first target of the active preview pane.
   ///
   /// The pane changes shape (folder grid, folder contents, status placeholder,
-  /// guest prompt), so the target is the first node that actually exists. When
-  /// none does — loading or an empty folder — the remote simply stays on the
-  /// rail, which is the only thing there is to press.
+  /// guest prompt), so the target is the first node that actually exists. The
+  /// header refresh controls come after content and retry, but before the
+  /// guest sign-in button, so a loading list still has a reachable action.
   void _focusPreview() {
     for (final FocusNode node in <FocusNode>[
       _gridFirstNode,
       _folderBackNode,
       _retryNode,
+      _folderRefreshNode,
+      _feedRefreshNode,
       _loginButtonNode,
     ]) {
       if (node.context == null) continue;
