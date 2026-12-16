@@ -15,6 +15,7 @@ import 'package:pili_tv_player/pili_tv_player.dart';
 import 'package:pili_tv_ui/pili_tv_ui.dart';
 
 import 'detail_routes.gr.dart';
+import 'focus_navigation.dart';
 import 'providers/detail_provider.dart';
 
 /// The small surface the nested detail sections use to talk to their host.
@@ -167,6 +168,11 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
   bool _showEpisodeSheet = false;
   final FocusNode _sheetEntryNode = FocusNode(debugLabel: 'TvDetail-sheet');
 
+  /// Top row of the sheet when the playing part is not row 0. The modal has
+  /// nothing focusable above it, so Up from this node is swallowed instead of
+  /// leaking the remote onto the player behind the overlay.
+  final FocusNode _sheetTopNode = FocusNode(debugLabel: 'TvDetail-sheet-top');
+
   /// Rebuilt per open with an `initialScrollOffset` pointing at the playing
   /// episode. A season can be 600+ parts, so the row that should take focus is
   /// usually *outside* the built window — jumping after the fact would race
@@ -244,6 +250,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     _relatedScroll.dispose();
     _seasonScroll.dispose();
     _sheetEntryNode.dispose();
+    _sheetTopNode.dispose();
     _sheetScroll?.dispose();
     _playback?.dispose();
     super.dispose();
@@ -397,9 +404,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
             ),
           ),
           if (_showEpisodeSheet && hasSeason)
-            Positioned.fill(
-              child: _buildEpisodeSheet(model),
-            ),
+            Positioned.fill(child: _buildEpisodeSheet(model)),
         ],
       ),
     );
@@ -411,6 +416,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
   /// continues without a route change.
   Widget _buildEpisodeSheet(VideoDetailModel model) {
     final List<VideoSeasonEpisode> episodes = model.episodes;
+    final int playingIndex = _sheetPlayingIndex(model);
     final Size size = MediaQuery.sizeOf(context);
     final double width = math.min(560, size.width * 0.46);
     return Stack(
@@ -431,9 +437,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: TvPalette.background.withValues(alpha: 0.98),
-              border: const Border(
-                left: BorderSide(color: TvPalette.outline),
-              ),
+              border: const Border(left: BorderSide(color: TvPalette.outline)),
             ),
             // Left is the "back out of this layer" gesture here — without it
             // the remote would walk off the sheet onto the player surface and
@@ -452,6 +456,16 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
                 if (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
                     event.logicalKey == LogicalKeyboardKey.contextMenu) {
                   closeEpisodeSheet();
+                  return KeyEventResult.handled;
+                }
+                // Single-column modal: swallow Right at every row and Up at
+                // the top row. Otherwise Flutter's traversal walks off the
+                // sheet onto the video, leaving an overlay with no remote.
+                if (escapesSheet(
+                  key: event.logicalKey,
+                  primary: FocusManager.instance.primaryFocus,
+                  topRow: playingIndex == 0 ? _sheetEntryNode : _sheetTopNode,
+                )) {
                   return KeyEventResult.handled;
                 }
                 return KeyEventResult.ignored;
@@ -487,12 +501,17 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
                         itemCount: episodes.length,
                         itemBuilder: (BuildContext context, int index) {
                           final VideoSeasonEpisode episode = episodes[index];
-                          final bool current = episode.bvid ==
+                          final bool current =
+                              episode.bvid ==
                               (_playingBvid.isEmpty
                                   ? model.bvid
                                   : _playingBvid);
                           return TvFocusable(
-                            focusNode: current ? _sheetEntryNode : null,
+                            focusNode: current
+                                ? _sheetEntryNode
+                                : index == 0
+                                ? _sheetTopNode
+                                : null,
                             focusScale: 1.0,
                             rimWidth: 1,
                             rimRadius: 10,
@@ -555,9 +574,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     final int index = _sheetPlayingIndex(model);
     _sheetScroll?.dispose();
     _sheetScroll = ScrollController(
-      initialScrollOffset: index <= 2
-          ? 0
-          : (index - 2) * _sheetItemExtent,
+      initialScrollOffset: index <= 2 ? 0 : (index - 2) * _sheetItemExtent,
     );
     setState(() => _showEpisodeSheet = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -837,10 +854,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
   /// The visual of one episode row, shared by the tab list and the fullscreen
   /// sheet. Focus, gestures and activation belong to the callers, which differ
   /// (the sheet has to dismiss itself after a pick).
-  Widget _buildEpisodeRow(
-    VideoSeasonEpisode episode, {
-    required bool current,
-  }) {
+  Widget _buildEpisodeRow(VideoSeasonEpisode episode, {required bool current}) {
     final String number = episode.index > 0 ? '${episode.index}' : '·';
     return Container(
       padding: const EdgeInsets.symmetric(
@@ -861,7 +875,9 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
             child: Text(
               number,
               style: TextStyle(
-                color: current ? TvPalette.primary : TvPalette.onBackgroundMuted,
+                color: current
+                    ? TvPalette.primary
+                    : TvPalette.onBackgroundMuted,
                 fontSize: 16,
                 fontWeight: FontWeight.w800,
               ),
@@ -869,7 +885,9 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
           ),
           Expanded(
             child: Text(
-              episode.title.trim().isEmpty ? _labels.episode(number) : episode.title,
+              episode.title.trim().isEmpty
+                  ? _labels.episode(number)
+                  : episode.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
@@ -1105,7 +1123,9 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
         // provider is still loading and _lastModel describes the old video.
         if (_initialTabResolvedFor != model.bvid) {
           _initialTabResolvedFor = model.bvid;
-          final int initial = initialDetailTabIndex(hasSeason: model.episodes.isNotEmpty);
+          final int initial = initialDetailTabIndex(
+            hasSeason: model.episodes.isNotEmpty,
+          );
           if (initial != 0 && tabs.activeIndex == 0) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) tabs.setActiveIndex(initial);
@@ -1142,15 +1162,28 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
               ),
               const SizedBox(height: TvSpacing.xs),
               Expanded(
-                // Not focusable: it only watches for ArrowLeft so the list can
-                // hand the remote back to the picture. A focusable wrapper here
-                // used to swallow the remote into an invisible node.
+                // Not focusable: it only watches for the two pane-boundary
+                // keys. A focusable wrapper here used to swallow the remote
+                // into an invisible node.
                 child: Focus(
                   canRequestFocus: false,
                   onKeyEvent: (_, KeyEvent event) {
-                    if (event is KeyDownEvent &&
-                        event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                    final LogicalKeyboardKey key = event.logicalKey;
+                    if (key == LogicalKeyboardKey.arrowLeft) {
                       _playerFocusNode.requestFocus();
+                      return KeyEventResult.handled;
+                    }
+                    // Up from the *first* row of the active tab goes back to
+                    // the rail by node. Geometric traversal across the nested
+                    // tab router is not stable; deeper rows keep their normal
+                    // in-list movement and are deliberately left untouched.
+                    if (exitsTabPaneUp(
+                      key: key,
+                      primary: FocusManager.instance.primaryFocus,
+                      firstRow: _tabEntryNode(tabs.activeIndex),
+                    )) {
+                      _tabRailController.focusSelected();
                       return KeyEventResult.handled;
                     }
                     return KeyEventResult.ignored;
@@ -1187,6 +1220,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
       onToggleFullscreen: onToggleFullscreen,
       onExit: onExit,
       onNavigateRight: () => _tabRailController.focusSelected(),
+      onNavigateDown: () => _tabRailController.focusSelected(),
     );
   }
 
@@ -1505,10 +1539,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
 /// empty first pane wastes a D-pad press and looks broken on a TV.
 int initialDetailTabIndex({required bool hasSeason}) => hasSeason ? 0 : 1;
 
-String? nextEpisodeBvid(
-  List<VideoSeasonEpisode> episodes,
-  String currentBvid,
-) {
+String? nextEpisodeBvid(List<VideoSeasonEpisode> episodes, String currentBvid) {
   if (episodes.length < 2) return null;
   final int index = episodes.indexWhere(
     (VideoSeasonEpisode episode) => episode.bvid == currentBvid,
@@ -1541,9 +1572,8 @@ class _DetailLabels {
   String get seasonTab => zh ? '剧集' : 'Episodes';
   String get nowPlaying => zh ? '正在播放' : 'Now playing';
   String episode(String number) => zh ? '第 $number 集' : 'Episode $number';
-  String seasonEpisodes(String title, int count) => zh
-      ? '$title · 全 $count 集'
-      : '$title · $count episodes';
+  String seasonEpisodes(String title, int count) =>
+      zh ? '$title · 全 $count 集' : '$title · $count episodes';
   String get backToPrevious => zh ? '按返回键回到上一个' : 'Back returns to previous';
   String get noRelated => zh ? '暂无相关推荐' : 'No related videos available';
   String get noEpisodes => zh ? '暂无同 UP 视频' : 'No videos from this uploader';

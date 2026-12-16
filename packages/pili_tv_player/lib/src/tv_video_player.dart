@@ -58,6 +58,7 @@ class TvVideoPlayer extends StatefulWidget {
     this.onToggleFullscreen,
     this.onExit,
     this.onNavigateRight,
+    this.onNavigateDown,
     this.onToggleEpisodes,
     this.overlayOpen = false,
     this.primaryFocusNode,
@@ -91,6 +92,14 @@ class TvVideoPlayer extends StatefulWidget {
   /// column, which is what makes left/right between the preview and the list
   /// symmetrical. `null` leaves the key unhandled.
   final VoidCallback? onNavigateRight;
+
+  /// Optional handler for ArrowDown while the inline surface owns the remote.
+  ///
+  /// The preview's meta strip and description are deliberately not focusable,
+  /// so a downward press would otherwise fall through Flutter's geometric
+  /// traversal and land nowhere. The detail page uses this to hand the remote
+  /// to its tab rail; `null` leaves the key unhandled.
+  final VoidCallback? onNavigateDown;
 
   /// When set (fullscreen only), an "Episodes" control and the remote's Menu
   /// key toggle the host's episode sheet. Null hides both so videos without a
@@ -353,6 +362,26 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     target.requestFocus();
   }
 
+  /// Bottom action row, independent of the season-aware [_focusRowControl].
+  ///
+  /// Used by an explicit Down from the episode entry, which must land on a
+  /// button even though the season-aware helper would keep it on that entry.
+  void _focusBottomRow() {
+    if (_firstControlNode.context == null) return;
+    _firstControlNode.requestFocus();
+  }
+
+  /// Up from the bottom action row: the episode entry when there is one,
+  /// otherwise the picture (there is nothing else above the actions).
+  void _focusAboveBottomRow() {
+    if (widget.onToggleEpisodes != null &&
+        _episodeControlNode.context != null) {
+      _episodeControlNode.requestFocus();
+      return;
+    }
+    _focusSurface();
+  }
+
   /// Hands the remote back to the picture from a control or the button.
   void _focusSurface() {
     if (_surfaceNode.context == null) return;
@@ -508,10 +537,20 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                 }
                 return KeyEventResult.handled;
               }
-            } else {
+            } else if (keyDown) {
+              // The inline preview is its own pane. Neither edge may leak the
+              // remote into the non-focusable meta strip / page chrome: Right
+              // and Down hand it to the host pane explicitly, Up is a stop.
               final VoidCallback? right = widget.onNavigateRight;
               if (key == LogicalKeyboardKey.arrowRight && right != null) {
                 right();
+                return KeyEventResult.handled;
+              }
+              if (key == LogicalKeyboardKey.arrowDown) {
+                widget.onNavigateDown?.call();
+                return KeyEventResult.handled;
+              }
+              if (key == LogicalKeyboardKey.arrowUp) {
                 return KeyEventResult.handled;
               }
             }
@@ -816,6 +855,8 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                           icon: Icons.playlist_play_rounded,
                           semanticLabel: labels.episodes,
                           focusNode: _episodeControlNode,
+                          onMoveUp: _focusSurface,
+                          onMoveDown: _focusBottomRow,
                           onActivate: () {
                             _wake();
                             widget.onToggleEpisodes!.call();
@@ -878,6 +919,8 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                               label: formatPlaybackSpeed(controller.speed),
                               semanticLabel: labels.speed,
                               focusNode: _firstControlNode,
+                              onMoveUp: _focusAboveBottomRow,
+                              onMoveDown: _focusSurface,
                               onActivate: () {
                                 _wake();
                                 controller.cycleSpeed();
@@ -891,12 +934,16 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                                 semanticLabel: fullscreen
                                     ? labels.exitFullscreen
                                     : labels.fullscreen,
+                                onMoveUp: _focusAboveBottomRow,
+                                onMoveDown: _focusSurface,
                                 onActivate: onToggleFullscreen!,
                               ),
                             if (onExit != null)
                               _ControlButton(
                                 icon: Icons.arrow_back_rounded,
                                 semanticLabel: labels.back,
+                                onMoveUp: _focusAboveBottomRow,
+                                onMoveDown: _focusSurface,
                                 onActivate: onExit!,
                               ),
                           ],
@@ -934,6 +981,8 @@ class _ControlButton extends StatefulWidget {
     this.icon,
     this.label,
     this.focusNode,
+    this.onMoveUp,
+    this.onMoveDown,
   }) : assert(icon != null || label != null);
 
   final VoidCallback onActivate;
@@ -944,6 +993,13 @@ class _ControlButton extends StatefulWidget {
   /// Supplied for the episode entry and the first bottom-row action, so the
   /// surface can land the remote without leaning on geometric traversal.
   final FocusNode? focusNode;
+
+  /// Explicit vertical exits. Geometric traversal across the dock is
+  /// unreliable (the controls sit in a Stack above the video surface), so the
+  /// vertical loop between picture, episode entry and action row is wired by
+  /// node. Left/right stay untouched: they are the seek gesture.
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
 
   @override
   State<_ControlButton> createState() => _ControlButtonState();
@@ -958,50 +1014,74 @@ class _ControlButtonState extends State<_ControlButton> {
     final Color foreground = _focused
         ? TvPalette.primary
         : TvPalette.onBackground.withValues(alpha: 0.92);
-    return Semantics(
-      label: widget.semanticLabel,
-      button: true,
-      child: TvFocusable(
-        focusNode: widget.focusNode,
-        onActivate: widget.onActivate,
-        focusScale: 1.1,
-        rimWidth: 2,
-        rimRadius: 12,
-        glowRadius: 12,
-        glowOpacity: 0.16,
-        revealOnFocus: false,
-        onFocusChanged: (bool focused) {
-          if (_focused != focused) setState(() => _focused = focused);
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          curve: Curves.easeOut,
-          padding: EdgeInsets.symmetric(
-            horizontal: widget.label != null ? TvSpacing.md : TvSpacing.sm + 2,
-            vertical: TvSpacing.sm + 2,
-          ),
-          decoration: BoxDecoration(
-            color: _focused
-                ? primary.withValues(alpha: 0.18)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: widget.icon != null
-              ? Icon(widget.icon, size: 26, color: foreground)
-              : Text(
-                  widget.label!,
-                  style: TextStyle(
-                    color: foreground,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const <FontFeature>[
-                      FontFeature.tabularFigures(),
-                    ],
-                  ),
-                ),
+    Widget control = TvFocusable(
+      focusNode: widget.focusNode,
+      onActivate: widget.onActivate,
+      focusScale: 1.1,
+      rimWidth: 2,
+      rimRadius: 12,
+      glowRadius: 12,
+      glowOpacity: 0.16,
+      revealOnFocus: false,
+      onFocusChanged: (bool focused) {
+        if (_focused != focused) setState(() => _focused = focused);
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        padding: EdgeInsets.symmetric(
+          horizontal: widget.label != null ? TvSpacing.md : TvSpacing.sm + 2,
+          vertical: TvSpacing.sm + 2,
         ),
+        decoration: BoxDecoration(
+          color: _focused
+              ? primary.withValues(alpha: 0.18)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: widget.icon != null
+            ? Icon(widget.icon, size: 26, color: foreground)
+            : Text(
+                widget.label!,
+                style: TextStyle(
+                  color: foreground,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
+              ),
       ),
     );
+
+    if (widget.onMoveUp != null || widget.onMoveDown != null) {
+      control = Focus(
+        // Never a focus target itself; it only translates vertical keys from
+        // the wrapped button into explicit node moves.
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: (_, KeyEvent event) {
+          if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+            return KeyEventResult.ignored;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+              widget.onMoveUp != null) {
+            widget.onMoveUp!();
+            return KeyEventResult.handled;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
+              widget.onMoveDown != null) {
+            widget.onMoveDown!();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: control,
+      );
+    }
+
+    return Semantics(label: widget.semanticLabel, button: true, child: control);
   }
 }
 
