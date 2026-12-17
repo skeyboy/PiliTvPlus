@@ -28,6 +28,10 @@ class TvGrid<T> extends StatefulWidget {
     this.crossAxisCount = 4,
     this.spacing = 20,
     this.childAspectRatio = 1,
+    this.focusBounce = true,
+    this.focusScale = 1.06,
+    this.focusBounceScale = 1.12,
+    this.focusBounceDuration = const Duration(milliseconds: 280),
     this.onExitLeft,
     this.onExitRight,
     this.onExitUp,
@@ -46,6 +50,21 @@ class TvGrid<T> extends StatefulWidget {
   /// Width / height of one cell. Match it to the tile's real aspect ratio so
   /// rows do not keep a band of empty space above and below each card.
   final double childAspectRatio;
+
+  /// Grid cells play the springy focus scale from [TvFocusable]: a brief
+  /// overshoot to [focusBounceScale], then a rest at [focusScale], both above
+  /// the unfocused size. Turn off for grids that must stay completely still.
+  final bool focusBounce;
+
+  /// Scale a focused cell settles at. Larger than the quiet 1.03 used by rails
+  /// so the remote's position reads across a room.
+  final double focusScale;
+
+  /// Peak of the overshoot before the cell settles at [focusScale].
+  final double focusBounceScale;
+
+  /// Duration of the whole grow-then-settle movement.
+  final Duration focusBounceDuration;
 
   /// Hands focus out of the pane when pressing left on the first column of any
   /// row (not just the very first cell).
@@ -85,8 +104,11 @@ class TvGrid<T> extends StatefulWidget {
 }
 
 class _TvGridState<T> extends State<TvGrid<T>> {
-  /// Room inside the viewport for the focused tile's 1.05 scale and glow.
-  static const double _edgeInset = 8;
+  /// Room inside the viewport for the focused tile's 1.12 bounce peak and
+  /// glow. A centre-origin scale pushes half the extra width past each edge;
+  /// 8px (the old 1.03-scale inset) clipped the corners of the first/last
+  /// column at the new peak.
+  static const double _edgeInset = 24;
 
   final ScrollController _scroll = ScrollController();
   final Map<int, FocusNode> _nodes = <int, FocusNode>{};
@@ -283,6 +305,10 @@ class _TvGridState<T> extends State<TvGrid<T>> {
               // TvGrid scrolls the target into view before requesting focus;
               // a second `ensureVisible` here fights that animation.
               revealOnFocus: false,
+              focusBounce: widget.focusBounce,
+              focusScale: widget.focusScale,
+              focusBounceScale: widget.focusBounceScale,
+              focusBounceDuration: widget.focusBounceDuration,
               onActivate: () => widget.onItemActivate?.call(index),
               onFocusChanged: (focused) {
                 if (focused) {

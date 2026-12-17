@@ -147,13 +147,13 @@ class TvVideoCard extends StatelessWidget {
               ),
             ),
             // Fixed-height text block keeps covers aligned across a row.
+            // The enclosing TvFocusable scales cover + text together (up to
+            // 1.12 at the bounce peak), so keep this padding tight: large
+            // vertical insets would turn into a visible empty band under the
+            // artwork once the card is enlarged, and push the focus rim away
+            // from the text.
             Padding(
-              padding: const EdgeInsets.fromLTRB(
-                TvSpacing.xs,
-                TvSpacing.sm,
-                TvSpacing.xs,
-                TvSpacing.sm,
-              ),
+              padding: const EdgeInsets.all(TvSpacing.xs),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
