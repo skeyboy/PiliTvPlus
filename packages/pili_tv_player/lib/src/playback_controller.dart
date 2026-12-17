@@ -149,6 +149,14 @@ class TvPlaybackController extends ChangeNotifier {
     0.75,
   ];
 
+  /// Progressive-MP4 tiers offered by the fullscreen "画质" control.
+  ///
+  /// The stream is played as a single progressive URL (`fnval=0`), so only
+  /// these tiers are actually available: higher Bili tiers (1080P+, 4K) are
+  /// DASH with separate audio and cannot be played by this pipeline. Listing
+  /// them would offer a quality the player cannot deliver.
+  static const List<int> playbackQualities = <int>[64, 32, 16];
+
   /// Currently loaded part. Mutable so [switchSource] can replace the stream
   /// in place without tearing down the mpv instance / texture.
   String bvid;
@@ -201,6 +209,16 @@ class TvPlaybackController extends ChangeNotifier {
   /// [_applySpeed] re-pushes the chosen rate after each new part is opened.
   double _speed = 1.0;
   double get speed => _speed;
+
+  /// `qn` tier currently on screen, as reported by the resolver. `0` until the
+  /// first stream is resolved. The quality control highlights this value.
+  int _quality = 0;
+  int get quality => _quality;
+
+  /// Tier the user last asked for. Kept across episode switches so picking
+  /// "480P" once stays in force for the rest of the season. `null` means the
+  /// resolver picks the best tier it can.
+  int? _requestedQuality;
 
   /// Whether a decoder error was seen during this session.
   ///
@@ -272,6 +290,60 @@ class TvPlaybackController extends ChangeNotifier {
     await _runLoad();
   }
 
+  /// Switches the stream to [quality] **in place**, keeping the viewer at the
+  /// same moment of the video.
+  ///
+  /// Unlike [switchSource] this stays on the same part, so the current
+  /// position is captured before the stream is stopped and restored via
+  /// [startAt] on the new one. The requested tier is remembered so it also
+  /// applies to later episodes of the same season. The generation guard in
+  /// [_runLoad] makes rapid tier taps safe: only the last resolve wins.
+  Future<void> switchQuality(int quality) async {
+    if (_disposed || !playbackQualities.contains(quality)) return;
+    // Picking the tier already on screen is a no-op. Compare against the tier
+    // actually served, not the requested one: a refused request steps down,
+    // and tapping that tier again (e.g. after signing in) must retry it.
+    if (isReady && quality == _quality) return;
+    final Duration resumeAt = position;
+    _requestedQuality = quality;
+    await _player.stop();
+    if (_disposed) return;
+    _decoderFallbackTried = false;
+    _decoderError = false;
+    _completed = false;
+    _lastPlaying = false;
+    _setTransport(const TvPlaybackProgress());
+    aspectRatio.value = 16 / 9;
+    startAt = resumeAt;
+    await _runLoad();
+  }
+
+  /// Seeks to [target] after mpv has published a usable duration.
+  ///
+  /// mpv clamps a seek to zero when issued before the stream's duration is
+  /// known, which used to reset quality switches and episode resumes to the
+  /// first frame. Wait for a real duration (bounded by a deadline, so a stream
+  /// that never reports one cannot hang playback), then seek exactly once.
+  /// [stale] is checked after the wait so a newer source wins the race.
+  Future<void> _seekWhenReady(Duration target, bool Function() stale) async {
+    final Duration known = _player.state.duration;
+    if (known < target) {
+      final Completer<void> ready = Completer<void>();
+      final Timer deadline = Timer(const Duration(seconds: 2), () {
+        if (!ready.isCompleted) ready.complete();
+      });
+      late final StreamSubscription<Duration> sub;
+      sub = _player.stream.duration.listen((Duration value) {
+        if (value >= target && !ready.isCompleted) ready.complete();
+      });
+      await ready.future;
+      await sub.cancel();
+      deadline.cancel();
+    }
+    if (stale()) return;
+    await _player.seek(target);
+  }
+
   /// One attempt: resolve, then open candidates until one produces a frame.
   ///
   /// Split out from [load] because the software fallback has to run a *second*
@@ -288,7 +360,11 @@ class TvPlaybackController extends ChangeNotifier {
 
     TvStreamSource source;
     try {
-      source = await resolveStream(bvid: bvid, cid: cid);
+      source = await resolveStream(
+        bvid: bvid,
+        cid: cid,
+        quality: _requestedQuality,
+      );
     } catch (_) {
       // A resolver that throws (offline, 412, expired cookie) is a failure of
       // this session, not of the app: surface it as the retry overlay instead
@@ -305,8 +381,14 @@ class TvPlaybackController extends ChangeNotifier {
 
     // The primary CDN and its mirrors are not equivalent: a single host can
     // answer 403 for a valid signature, so every candidate is attempted.
+    // Pass startAt into Media itself: mpv honours `start` while opening, which
+    // is far more reliable than seeking after an open whose duration has not
+    // been published yet.
     for (final String url in source.candidates) {
-      final bool opened = await _openCandidate(url);
+      final bool opened = await _openCandidate(
+        url,
+        start: startAt > Duration.zero ? startAt : null,
+      );
       if (stale()) return;
       if (!opened) {
         await _player.stop();
@@ -316,13 +398,19 @@ class TvPlaybackController extends ChangeNotifier {
       _status = TvPlaybackStatus.ready;
       _completed = false;
       _lastPlaying = false;
-      // Seek before the first play so the resume point never flashes frame 0.
-      if (startAt > Duration.zero) {
-        await _player.seek(startAt);
-        if (stale()) return;
-      }
+      // Report the tier actually served, not the one requested: a refused
+      // VIP tier steps down in the repository, and the label must follow.
+      _quality = source.quality;
       await _player.play();
       if (stale()) return;
+      // Media.start already positions mpv at the resume point while opening.
+      // Keep a bounded post-open correction for builds that ignore `start` and
+      // begin at zero; harmless otherwise (position is already at target).
+      if (startAt > Duration.zero &&
+          _player.state.position < startAt - const Duration(seconds: 2)) {
+        await _seekWhenReady(startAt, stale);
+        if (stale()) return;
+      }
       // mpv reapplies its defaults on every `open`, including the in-place
       // episode switch, so a speed chosen on part 1 would silently reset to
       // 1.0 on part 2. Re-push the user's rate after each successful open.
@@ -487,7 +575,7 @@ class TvPlaybackController extends ChangeNotifier {
   ///
   /// The subscriptions are per-candidate so a stale error from a previous host
   /// cannot fail the next attempt.
-  Future<bool> _openCandidate(String url) async {
+  Future<bool> _openCandidate(String url, {Duration? start}) async {
     final Completer<bool> settled = Completer<bool>();
     void settle(bool ok) {
       if (!settled.isCompleted) settled.complete(ok);
@@ -505,7 +593,10 @@ class TvPlaybackController extends ChangeNotifier {
         ];
 
     try {
-      await _player.open(Media(url, httpHeaders: _headers), play: false);
+      await _player.open(
+        Media(url, httpHeaders: _headers, start: start),
+        play: false,
+      );
       return await settled.future.timeout(
         _candidateTimeout,
         onTimeout: () => false,
@@ -709,3 +800,14 @@ String formatPlaybackSpeed(double speed) {
       : speed.toString();
   return '${value}x';
 }
+
+/// Compact control-bar label for a Bilibili `qn` tier: `64` → `720P`.
+///
+/// Only the progressive tiers the player can deliver have a label; an unknown
+/// tier renders as `Auto` rather than a misleading number. Pure for tests.
+String formatPlaybackQuality(int quality) => switch (quality) {
+  64 => '720P',
+  32 => '480P',
+  16 => '360P',
+  _ => 'Auto',
+};

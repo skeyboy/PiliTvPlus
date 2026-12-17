@@ -68,7 +68,17 @@ abstract class PiliRepository {
   /// Returns [VideoPlayInfo] with an empty [VideoPlayInfo.url] when the stream
   /// cannot be resolved, so callers can show a retry affordance instead of an
   /// opaque exception.
-  Future<VideoPlayInfo> loadPlayInfo({required String bvid, required int cid});
+  ///
+  /// [quality] is a Bilibili `qn` tier. When omitted the best progressive tier
+  /// is tried first and refused tiers step down. When supplied and refused
+  /// (e.g. a VIP-only tier while signed out) the call still falls back to an
+  /// available tier, and the returned [VideoPlayInfo.quality] reports what was
+  /// actually served so the player labels the real stream.
+  Future<VideoPlayInfo> loadPlayInfo({
+    required String bvid,
+    required int cid,
+    int? quality,
+  });
 
   // ---- Cache-aware stream API -------------------------------------------
   //
@@ -90,13 +100,13 @@ abstract class PiliRepository {
     int page = 1,
     int pageSize = 20,
     int? subRid,
-  }) =>
-      onceStream(
-        loadCategoryFeed(rid, page: page, pageSize: pageSize, subRid: subRid),
-      );
+  }) => onceStream(
+    loadCategoryFeed(rid, page: page, pageSize: pageSize, subRid: subRid),
+  );
 
   /// Streams a video detail: cached first, then fresh network data.
-  Stream<VideoDetailModel> watchDetail(String bvid) => onceStream(loadDetail(bvid));
+  Stream<VideoDetailModel> watchDetail(String bvid) =>
+      onceStream(loadDetail(bvid));
 
   /// Streams a comment page: cached first, then fresh network data.
   Stream<CommentPage> watchComments({required int aid, int next = 0}) =>
@@ -295,7 +305,8 @@ class PiliRepositoryImpl extends PiliRepository {
   /// The list is [builtInCategorySections] so the shell can render the rail
   /// and its routes synchronously on the first frame.
   @override
-  Future<List<CategorySection>> loadCategories() async => builtInCategorySections;
+  Future<List<CategorySection>> loadCategories() async =>
+      builtInCategorySections;
 
   /// Second-level regions present in [rid]'s recent archives.
   ///
@@ -562,15 +573,26 @@ class PiliRepositoryImpl extends PiliRepository {
   Future<VideoPlayInfo> loadPlayInfo({
     required String bvid,
     required int cid,
+    int? quality,
   }) async {
     if (cid <= 0) {
       return const VideoPlayInfo(url: '');
     }
-    // Anonymous requests are capped per quality tier: ask for the best first
-    // and step down, because a refused tier answers `code != 0` rather than a
-    // lower-quality stream.
-    for (final int quality in const <int>[64, 32, 16]) {
-      final VideoPlayInfo info = await _requestPlayInfo(bvid, cid, quality);
+    // Anonymous requests are capped per quality tier: a refused tier answers
+    // `code != 0` rather than a lower-quality stream. When the player asks for
+    // a specific tier, try it first; if it is refused (expired VIP, region
+    // lock), step down so switching quality never strands the user on a black
+    // screen. The returned `quality` always describes the stream actually
+    // served, so the control bar can show the real tier.
+    final List<int> tiers = quality == null
+        ? const <int>[64, 32, 16]
+        : <int>[
+            quality,
+            for (final int tier in const <int>[64, 32, 16])
+              if (tier != quality) tier,
+          ];
+    for (final int tier in tiers) {
+      final VideoPlayInfo info = await _requestPlayInfo(bvid, cid, tier);
       if (info.url.isNotEmpty) {
         return info;
       }

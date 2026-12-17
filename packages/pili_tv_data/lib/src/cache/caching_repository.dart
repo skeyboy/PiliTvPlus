@@ -93,16 +93,19 @@ class CachingPiliRepository implements PiliRepository {
     // 2) Network: fetch, write through, then emit the merged result.
     try {
       final FeedPage fresh = await fetch();
-      final List<CachedVideoCard> freshCards =
-          CacheMappers.cardsToCached(fresh.items);
+      final List<CachedVideoCard> freshCards = CacheMappers.cardsToCached(
+        fresh.items,
+      );
       final List<CachedVideoCard> cachedCards =
           cached?.items ?? const <CachedVideoCard>[];
 
       // Merge network data over the cached snapshot: duplicate bvid rows take
       // the fresh secondary values, while cached-only videos are preserved so
       // a partially-refused network page never drops visible content.
-      final List<CachedVideoCard> mergedCards =
-          CacheMerger.mergeCards(cachedCards, freshCards);
+      final List<CachedVideoCard> mergedCards = CacheMerger.mergeCards(
+        cachedCards,
+        freshCards,
+      );
 
       // Write-through the merged result (not just the network page) so the
       // next cold load keeps every card. Runs off the UI-critical path; a cache
@@ -118,13 +121,10 @@ class CachingPiliRepository implements PiliRepository {
             .catchError((_) {}),
       );
 
-      final List<VideoCardModel> merged =
-          CacheMappers.cardsFromCached(mergedCards);
-      yield FeedPage(
-        items: merged,
-        page: fresh.page,
-        hasMore: fresh.hasMore,
+      final List<VideoCardModel> merged = CacheMappers.cardsFromCached(
+        mergedCards,
       );
+      yield FeedPage(items: merged, page: fresh.page, hasMore: fresh.hasMore);
     } catch (_) {
       // Network failed. A cached page was already emitted above; if there was
       // no cache at all, emit an empty terminal page so UI state resolves.
@@ -187,14 +187,13 @@ class CachingPiliRepository implements PiliRepository {
     }
 
     try {
-      final CommentPage fresh = await _network.loadComments(aid: aid, next: next);
+      final CommentPage fresh = await _network.loadComments(
+        aid: aid,
+        next: next,
+      );
       unawaited(
         _store
-            .writeCommentPage(
-              aid,
-              next,
-              CacheMappers.commentPageToJson(fresh),
-            )
+            .writeCommentPage(aid, next, CacheMappers.commentPageToJson(fresh))
             .catchError((_) {}),
       );
       yield fresh;
@@ -221,12 +220,16 @@ class CachingPiliRepository implements PiliRepository {
     final String key = CacheKeys.subCategories(rid);
     final CachedJson? cached = await _store.readJson(key);
     if (cached != null) {
-      final List<CategorySubcategory>? parsed = _trySubCategories(cached.payload);
+      final List<CategorySubcategory>? parsed = _trySubCategories(
+        cached.payload,
+      );
       if (parsed != null && parsed.isNotEmpty) yield parsed;
     }
 
     try {
-      final List<CategorySubcategory> fresh = await _network.loadSubCategories(rid);
+      final List<CategorySubcategory> fresh = await _network.loadSubCategories(
+        rid,
+      );
       if (fresh.isNotEmpty) {
         unawaited(
           _store
@@ -278,8 +281,11 @@ class CachingPiliRepository implements PiliRepository {
       _network.loadFavFolders(mid: mid);
 
   @override
-  Future<FeedPage> loadFavFolder(int mediaId, {int page = 1, int pageSize = 20}) =>
-      _network.loadFavFolder(mediaId, page: page, pageSize: pageSize);
+  Future<FeedPage> loadFavFolder(
+    int mediaId, {
+    int page = 1,
+    int pageSize = 20,
+  }) => _network.loadFavFolder(mediaId, page: page, pageSize: pageSize);
 
   @override
   Future<FeedPage> loadWatchLater({int page = 1, int pageSize = 20}) =>
@@ -300,6 +306,9 @@ class CachingPiliRepository implements PiliRepository {
       _network.loadComments(aid: aid, next: next);
 
   @override
-  Future<VideoPlayInfo> loadPlayInfo({required String bvid, required int cid}) =>
-      _network.loadPlayInfo(bvid: bvid, cid: cid);
+  Future<VideoPlayInfo> loadPlayInfo({
+    required String bvid,
+    required int cid,
+    int? quality,
+  }) => _network.loadPlayInfo(bvid: bvid, cid: cid, quality: quality);
 }

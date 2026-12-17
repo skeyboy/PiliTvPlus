@@ -36,7 +36,11 @@ CachedVideoCard cachedCard(String id, {int views = 0}) => CachedVideoCard(
 /// supplies the default `watch*` implementations we deliberately override in
 /// the decorator under test.
 class FakeNetwork implements PiliRepository {
-  FakeNetwork({this.response, this.delay = Duration.zero, this.shouldThrow = false});
+  FakeNetwork({
+    this.response,
+    this.delay = Duration.zero,
+    this.shouldThrow = false,
+  });
 
   final FeedPage? response;
   final Duration delay;
@@ -44,7 +48,11 @@ class FakeNetwork implements PiliRepository {
   int calls = 0;
 
   @override
-  Future<FeedPage> loadFeed(FeedTab tab, {int page = 1, int pageSize = 20}) async {
+  Future<FeedPage> loadFeed(
+    FeedTab tab, {
+    int page = 1,
+    int pageSize = 20,
+  }) async {
     calls++;
     if (delay > Duration.zero) await Future<void>.delayed(delay);
     if (shouldThrow) throw StateError('offline');
@@ -56,11 +64,18 @@ class FakeNetwork implements PiliRepository {
       onceStream(loadFeed(tab, page: page, pageSize: pageSize));
 
   @override
-  Stream<FeedPage> watchCategoryFeed(int rid, {int page = 1, int pageSize = 20, int? subRid}) =>
-      onceStream(loadCategoryFeed(rid, page: page, pageSize: pageSize, subRid: subRid));
+  Stream<FeedPage> watchCategoryFeed(
+    int rid, {
+    int page = 1,
+    int pageSize = 20,
+    int? subRid,
+  }) => onceStream(
+    loadCategoryFeed(rid, page: page, pageSize: pageSize, subRid: subRid),
+  );
 
   @override
-  Stream<VideoDetailModel> watchDetail(String bvid) => onceStream(loadDetail(bvid));
+  Stream<VideoDetailModel> watchDetail(String bvid) =>
+      onceStream(loadDetail(bvid));
 
   @override
   Stream<CommentPage> watchComments({required int aid, int next = 0}) =>
@@ -71,18 +86,26 @@ class FakeNetwork implements PiliRepository {
       onceStream(loadSubCategories(rid));
 
   @override
-  Future<FeedPage> loadCategoryFeed(int rid, {int page = 1, int pageSize = 20, int? subRid}) async =>
-      loadFeed(FeedTab.popular, page: page, pageSize: pageSize);
+  Future<FeedPage> loadCategoryFeed(
+    int rid, {
+    int page = 1,
+    int pageSize = 20,
+    int? subRid,
+  }) async => loadFeed(FeedTab.popular, page: page, pageSize: pageSize);
 
   @override
-  Future<List<CategorySubcategory>> loadSubCategories(int rid) async => const [];
+  Future<List<CategorySubcategory>> loadSubCategories(int rid) async =>
+      const [];
 
   @override
   Future<List<UserFolder>> loadFavFolders({required int mid}) async => const [];
 
   @override
-  Future<FeedPage> loadFavFolder(int mediaId, {int page = 1, int pageSize = 20}) async =>
-      FeedPage(items: const [], page: page, hasMore: false);
+  Future<FeedPage> loadFavFolder(
+    int mediaId, {
+    int page = 1,
+    int pageSize = 20,
+  }) async => FeedPage(items: const [], page: page, hasMore: false);
 
   @override
   Future<FeedPage> loadWatchLater({int page = 1, int pageSize = 20}) async =>
@@ -104,8 +127,11 @@ class FakeNetwork implements PiliRepository {
       const CommentPage();
 
   @override
-  Future<VideoPlayInfo> loadPlayInfo({required String bvid, required int cid}) async =>
-      const VideoPlayInfo(url: '');
+  Future<VideoPlayInfo> loadPlayInfo({
+    required String bvid,
+    required int cid,
+    int? quality,
+  }) async => const VideoPlayInfo(url: '');
 }
 
 void main() {
@@ -121,8 +147,7 @@ void main() {
     await db.close();
   });
 
-  Future<List<FeedPage>> collect(Stream<FeedPage> stream) =>
-      stream.toList();
+  Future<List<FeedPage>> collect(Stream<FeedPage> stream) => stream.toList();
 
   test('watchFeed emits cached page first, then merged network page', () async {
     final key = CacheKeys.feed(FeedTab.recommend.name);
@@ -161,11 +186,7 @@ void main() {
 
   test('watchFeed with empty cache emits only the network result', () async {
     final network = FakeNetwork(
-      response: FeedPage(
-        items: [card('a'), card('b')],
-        page: 1,
-        hasMore: true,
-      ),
+      response: FeedPage(items: [card('a'), card('b')], page: 1, hasMore: true),
     );
     final repo = CachingPiliRepository.forTesting(network, store);
     final emissions = await collect(repo.watchFeed(FeedTab.popular, page: 1));
@@ -191,12 +212,17 @@ void main() {
     expect(emissions.single.items.map((e) => e.id), ['offline']);
   });
 
-  test('watchFeed with no cache and network failure emits empty page', () async {
-    final network = FakeNetwork(shouldThrow: true);
-    final repo = CachingPiliRepository.forTesting(network, store);
-    final emissions = await collect(repo.watchFeed(FeedTab.recommend, page: 1));
-    expect(emissions.length, 1);
-    expect(emissions.single.items, isEmpty);
-    expect(emissions.single.hasMore, isFalse);
-  });
+  test(
+    'watchFeed with no cache and network failure emits empty page',
+    () async {
+      final network = FakeNetwork(shouldThrow: true);
+      final repo = CachingPiliRepository.forTesting(network, store);
+      final emissions = await collect(
+        repo.watchFeed(FeedTab.recommend, page: 1),
+      );
+      expect(emissions.length, 1);
+      expect(emissions.single.items, isEmpty);
+      expect(emissions.single.hasMore, isFalse);
+    },
+  );
 }

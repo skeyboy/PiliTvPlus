@@ -13,6 +13,7 @@ class TvPlayerLabels {
   String get play => zh ? '播放' : 'Play';
   String get pause => zh ? '暂停' : 'Pause';
   String get speed => zh ? '倍速' : 'Speed';
+  String get quality => zh ? '画质' : 'Quality';
   String get seekBackHint => zh ? '快退 10 秒' : 'Back 10s';
   String get seekForwardHint => zh ? '快进 10 秒' : 'Forward 10s';
   String get fullscreen => zh ? '全屏' : 'Fullscreen';

@@ -91,17 +91,19 @@ class TvDetailFullscreenPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final TvDetailHost host = TvDetailHostScope.of(context);
     void exit() {
-      // Leaving fullscreen with the sheet still up would keep it open for the
-      // next visit, so drop it as part of the exit.
+      // Leaving fullscreen with a sheet still up would keep it open for the
+      // next visit, so drop both as part of the exit.
       host.closeEpisodeSheet();
+      host.closeQualitySheet();
       context.router.maybePop().then((_) => host.focusPlayer());
     }
 
     return TvBackScope(
       onBack: () {
-        // The episode sheet sits above the picture: Back must dismiss it
-        // before it can leave fullscreen.
+        // A modal sheet sits above the picture: Back must dismiss it before it
+        // can leave fullscreen.
         if (host.closeEpisodeSheet()) return true;
+        if (host.closeQualitySheet()) return true;
         exit();
         return true;
       },

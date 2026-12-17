@@ -60,6 +60,7 @@ class TvVideoPlayer extends StatefulWidget {
     this.onNavigateRight,
     this.onNavigateDown,
     this.onToggleEpisodes,
+    this.onToggleQuality,
     this.overlayOpen = false,
     this.primaryFocusNode,
     super.key,
@@ -105,6 +106,12 @@ class TvVideoPlayer extends StatefulWidget {
   /// key toggle the host's episode sheet. Null hides both so videos without a
   /// season never offer an empty menu.
   final VoidCallback? onToggleEpisodes;
+
+  /// When set (fullscreen only), a "Quality" control in the bottom action row
+  /// opens the host's quality sheet and the remote's Info key toggles it too.
+  /// Null hides both — the player always has at least one progressive tier, so
+  /// the detail page supplies this whenever playback is available.
+  final VoidCallback? onToggleQuality;
 
   /// True while a host overlay (the fullscreen episode sheet) owns the remote.
   ///
@@ -187,6 +194,12 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     debugLabel: 'TvVideoPlayer-control-0',
   );
 
+  /// Quality button in the bottom row, so closing the quality sheet can return
+  /// the remote to the exact control that opened it.
+  final FocusNode _qualityControlNode = FocusNode(
+    debugLabel: 'TvVideoPlayer-quality',
+  );
+
   /// Fullscreen control bar visibility. Inline never uses the full bar, so
   /// this only matters when [TvVideoPlayer.fullscreen] is true.
   bool _controlsVisible = true;
@@ -262,6 +275,7 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     _controlsGroupNode.dispose();
     _episodeControlNode.dispose();
     _firstControlNode.dispose();
+    _qualityControlNode.dispose();
     super.dispose();
   }
 
@@ -926,6 +940,20 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                                 controller.cycleSpeed();
                               },
                             ),
+                            if (widget.onToggleQuality != null)
+                              _ControlButton(
+                                label: formatPlaybackQuality(
+                                  controller.quality,
+                                ),
+                                semanticLabel: labels.quality,
+                                focusNode: _qualityControlNode,
+                                onMoveUp: _focusAboveBottomRow,
+                                onMoveDown: _focusSurface,
+                                onActivate: () {
+                                  _wake();
+                                  widget.onToggleQuality!.call();
+                                },
+                              ),
                             if (onToggleFullscreen != null)
                               _ControlButton(
                                 icon: fullscreen

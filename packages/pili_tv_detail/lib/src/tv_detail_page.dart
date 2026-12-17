@@ -54,6 +54,12 @@ abstract class TvDetailHost {
   /// section's Back handler can swallow that Back instead of popping the
   /// whole fullscreen route.
   bool closeEpisodeSheet();
+
+  /// Toggles the fullscreen quality sheet (the "画质" control).
+  void toggleQualitySheet();
+
+  /// Closes the quality sheet if it is open. Returns true when dismissed.
+  bool closeQualitySheet();
 }
 
 /// The three parallel panes on the right of the detail page.
@@ -182,6 +188,17 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
   /// Fixed row pitch of the sheet list, used to compute that offset.
   static const double _sheetItemExtent = 46;
 
+  /// Fullscreen quality sheet state. Only one fullscreen sheet is open at a
+  /// time: opening the quality list closes the season list and vice versa.
+  bool _showQualitySheet = false;
+  final FocusNode _qualitySheetNode = FocusNode(
+    debugLabel: 'TvDetail-quality-sheet',
+  );
+
+  /// Current quality-tier index when the sheet opens; the selected row takes
+  /// focus so confirming with OK on the first press keeps the current tier.
+  int _qualitySheetIndex = 0;
+
   /// The video on screen. Starts at the route argument and changes when the
   /// user picks something from either list on this page.
   late String _bvid = widget.bvid;
@@ -251,6 +268,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     _seasonScroll.dispose();
     _sheetEntryNode.dispose();
     _sheetTopNode.dispose();
+    _qualitySheetNode.dispose();
     _sheetScroll?.dispose();
     _playback?.dispose();
     super.dispose();
@@ -400,11 +418,13 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
               primaryFocusNode: _fullscreenFocusNode,
               onToggleFullscreen: onToggleFullscreen,
               onToggleEpisodes: hasSeason ? toggleEpisodeSheet : null,
-              overlayOpen: _showEpisodeSheet,
+              onToggleQuality: toggleQualitySheet,
+              overlayOpen: _showEpisodeSheet || _showQualitySheet,
             ),
           ),
           if (_showEpisodeSheet && hasSeason)
             Positioned.fill(child: _buildEpisodeSheet(model)),
+          if (_showQualitySheet) Positioned.fill(child: _buildQualitySheet()),
         ],
       ),
     );
@@ -541,6 +561,146 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     );
   }
 
+  /// Fullscreen quality sheet: a compact right-hand overlay listing the
+  /// progressive tiers the player can actually deliver. The current tier is
+  /// highlighted and takes focus; confirming another tier switches the stream
+  /// in place at the same position and dismisses the sheet.
+  Widget _buildQualitySheet() {
+    final TvPlaybackController? playback = _playback;
+    final List<int> tiers = TvPlaybackController.playbackQualities;
+    final int current = playback?.quality ?? 0;
+    final int selected = _qualitySheetIndex.clamp(0, tiers.length - 1);
+    final Size size = MediaQuery.sizeOf(context);
+    final double width = math.min(360, size.width * 0.34);
+    return Stack(
+      children: <Widget>[
+        Positioned.fill(
+          child: IgnorePointer(
+            child: ColoredBox(color: Colors.black.withValues(alpha: 0.45)),
+          ),
+        ),
+        Positioned(
+          top: 0,
+          right: 0,
+          bottom: 0,
+          width: width,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: TvPalette.background.withValues(alpha: 0.98),
+              border: const Border(left: BorderSide(color: TvPalette.outline)),
+            ),
+            // Single-column modal: Left / Menu close, Right has nowhere to go
+            // and Up from the first row must not leak onto the video behind.
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: (FocusNode node, KeyEvent event) {
+                if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+                  return KeyEventResult.ignored;
+                }
+                if (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+                    event.logicalKey == LogicalKeyboardKey.contextMenu) {
+                  closeQualitySheet();
+                  return KeyEventResult.handled;
+                }
+                if (escapesSheet(
+                  key: event.logicalKey,
+                  primary: FocusManager.instance.primaryFocus,
+                  topRow: _qualitySheetNode,
+                )) {
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: Padding(
+                padding: EdgeInsets.all(TvSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Text(
+                      _labels.quality,
+                      style: const TextStyle(
+                        color: TvPalette.onBackground,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: TvSpacing.xs),
+                    Text(
+                      _labels.qualityHint,
+                      maxLines: 2,
+                      style: const TextStyle(
+                        color: TvPalette.onBackgroundMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: TvSpacing.sm),
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: tiers.length,
+                        itemExtent: _sheetItemExtent,
+                        padding: EdgeInsets.zero,
+                        itemBuilder: (BuildContext context, int index) {
+                          final int tier = tiers[index];
+                          final bool isCurrent = tier == current;
+                          final bool isSelected = index == selected;
+                          return TvFocusable(
+                            focusNode: isSelected ? _qualitySheetNode : null,
+                            focusScale: 1.0,
+                            rimWidth: 1,
+                            rimRadius: 10,
+                            glowRadius: 0,
+                            glowOpacity: 0,
+                            onActivate: () => _selectQuality(tier),
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: TvSpacing.xs,
+                              ),
+                              child: Row(
+                                children: <Widget>[
+                                  Expanded(
+                                    child: Text(
+                                      formatPlaybackQuality(tier),
+                                      style: TextStyle(
+                                        color: isCurrent
+                                            ? TvPalette.primary
+                                            : TvPalette.onBackground,
+                                        fontSize: 17,
+                                        fontWeight: isCurrent
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                  if (isCurrent)
+                                    Icon(
+                                      Icons.check_rounded,
+                                      size: 18,
+                                      color: TvPalette.primary,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Switches the stream to [quality] in place and closes the sheet.
+  void _selectQuality(int quality) {
+    _playback?.switchQuality(quality);
+    closeQualitySheet();
+  }
+
   /// Switches to [episode] from the fullscreen sheet and closes it.
   void _activateFromSheet(VideoSeasonEpisode episode) {
     _switchEpisode(episode);
@@ -592,6 +752,34 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     _sheetScroll = null;
     // Back out of the sheet returns the remote to the picture, never to a
     // control bar the user did not ask for.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fullscreenFocusNode.requestFocus();
+    });
+    return true;
+  }
+
+  @override
+  void toggleQualitySheet() {
+    if (_showQualitySheet) {
+      closeQualitySheet();
+      return;
+    }
+    if (!mounted || _playback == null) return;
+    // Mutually exclusive with the season sheet: only one modal owns the remote.
+    if (_showEpisodeSheet) closeEpisodeSheet();
+    final List<int> tiers = TvPlaybackController.playbackQualities;
+    final int index = tiers.indexOf(_playback!.quality);
+    _qualitySheetIndex = index < 0 ? 0 : index;
+    setState(() => _showQualitySheet = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _qualitySheetNode.requestFocus();
+    });
+  }
+
+  @override
+  bool closeQualitySheet() {
+    if (!_showQualitySheet) return false;
+    setState(() => _showQualitySheet = false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _fullscreenFocusNode.requestFocus();
     });
@@ -1460,12 +1648,18 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
   Future<TvStreamSource> _resolveStream({
     required String bvid,
     required int cid,
+    int? quality,
   }) async {
     final VideoPlayInfo info = await getIt<PiliRepository>().loadPlayInfo(
       bvid: bvid,
       cid: cid,
+      quality: quality,
     );
-    return TvStreamSource(url: info.url, mirrors: info.backupUrls);
+    return TvStreamSource(
+      url: info.url,
+      mirrors: info.backupUrls,
+      quality: info.quality,
+    );
   }
 
   void _openRelated(VideoCardModel video) {
@@ -1579,6 +1773,10 @@ class _DetailLabels {
   String get noEpisodes => zh ? '暂无同 UP 视频' : 'No videos from this uploader';
   String get noSeason => zh ? '该视频暂无选集' : 'No episodes for this video';
   String get sheetHint => zh ? '按返回键关闭' : 'Back closes';
+  String get quality => zh ? '画质' : 'Quality';
+  String get qualityHint => zh
+      ? '当前为渐进式画面，可选 720P / 480P / 360P'
+      : 'Progressive stream: 720P / 480P / 360P';
   String get emptyDetail => zh ? '暂无视频详情' : 'No video details available';
 
   String moreFromHost(String author) =>

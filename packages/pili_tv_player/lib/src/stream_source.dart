@@ -6,7 +6,11 @@
 /// test or a second screen without a repository, a Dio stack or a session
 /// cookie in scope.
 class TvStreamSource {
-  const TvStreamSource({required this.url, this.mirrors = const <String>[]});
+  const TvStreamSource({
+    required this.url,
+    this.mirrors = const <String>[],
+    this.quality = 0,
+  });
 
   /// An empty source: playback cannot start.
   static const TvStreamSource empty = TvStreamSource(url: '');
@@ -20,6 +24,12 @@ class TvStreamSource {
   /// controller tries every mirror before it gives up.
   final List<String> mirrors;
 
+  /// Bilibili `qn` tier actually served by the API.
+  ///
+  /// Reported back so the control bar shows the *real* quality after a refused
+  /// tier silently steps down, rather than the tier the player asked for.
+  final int quality;
+
   bool get isEmpty => url.isEmpty;
 
   /// Primary URL first, then the mirrors, in the order they should be tried.
@@ -31,5 +41,12 @@ class TvStreamSource {
 /// Implemented by the host (`pili_tv_detail`), which is the layer that knows
 /// how to talk to the API. Passing a function instead of a repository keeps
 /// `pili_tv_data` out of this package's dependency graph entirely.
+///
+/// [quality] is the requested Bilibili `qn` tier from the quality control;
+/// `null` means "pick the best available" (the default first load).
 typedef TvStreamResolver =
-    Future<TvStreamSource> Function({required String bvid, required int cid});
+    Future<TvStreamSource> Function({
+      required String bvid,
+      required int cid,
+      int? quality,
+    });
