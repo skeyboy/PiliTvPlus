@@ -2,7 +2,7 @@ name: pili_tv
 resolution: workspace
 description: PiliTvPlus TV application entry point.
 publish_to: none
-version: 0.1.6+7
+version: 0.1.7+8
 
 environment:
   sdk: ^3.11.0
