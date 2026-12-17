@@ -139,25 +139,41 @@ class TvHomeFeedPage extends ConsumerStatefulWidget {
 class _TvHomeFeedPageState extends ConsumerState<TvHomeFeedPage> {
   static const int _backdropRows = 2;
 
-  @override
-  void initState() {
-    super.initState();
-    // Deferred: providers must not be mutated while the tree is building.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final HomeFeedState state = ref.read(homeFeedProvider(widget.tab));
-      // An errored feed waits for an explicit Retry instead of looping.
-      if (state.items.isEmpty && state.error == null) {
-        ref.read(homeFeedProvider(widget.tab).notifier).load();
-      }
-    });
-  }
+  /// One pending post-frame load at a time. Repeated builds must not queue
+  /// duplicate requests; the flag clears when the callback actually runs.
+  bool _loadScheduled = false;
 
   @override
   Widget build(BuildContext context) {
     final HomeFeedState feed = ref.watch(homeFeedProvider(widget.tab));
-
+    _ensureLoaded(feed);
     return _buildFeed(feed);
+  }
+
+  /// Starts page one whenever this tab observes a truly idle feed.
+  ///
+  /// AutoTabsRouter creates each page lazily and keeps it alive, so initState
+  /// runs at most once and cannot recover a tab whose single post-frame
+  /// callback was missed (built offstage, unmounted in that frame, or left
+  /// idle after an interrupted load). Checking from build covers first
+  /// visits, re-visits and ordinary rebuilds alike. `load()` is idempotent,
+  /// so extra checks never duplicate a network request.
+  void _ensureLoaded(HomeFeedState feed) {
+    if (_loadScheduled) return;
+    // An errored feed waits for the explicit Retry button instead of looping.
+    if (feed.isLoading ||
+        feed.isLoadingMore ||
+        feed.error != null ||
+        feed.page > 0 ||
+        feed.items.isNotEmpty) {
+      return;
+    }
+    _loadScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadScheduled = false;
+      if (!mounted) return;
+      ref.read(homeFeedProvider(widget.tab).notifier).load();
+    });
   }
 
   Widget _buildFeed(HomeFeedState feed) {

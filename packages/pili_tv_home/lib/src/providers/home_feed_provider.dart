@@ -67,11 +67,21 @@ mixin _FeedPaging {
   /// Stream of one page: cached snapshot first, merged network result second.
   Stream<FeedPage> watchPage(int page);
 
-  /// Reset and subscribe to the first page.
+  /// Subscribe to the first page. Idempotent: repeated calls from rebuilt /
+  /// re-activated tabs never start a second request once a page is in flight
+  /// or already loaded.
   Future<void> load() async {
-    if (state.isLoading || state.isLoadingMore) return;
+    final HomeFeedState current = state;
+    if (current.isLoading || current.isLoadingMore) return;
+    // A loaded feed keeps its pages; re-visiting a tab must not refetch page 1
+    // or emit duplicate cards. Only a failed first page (still at page 0) is
+    // allowed to run again, which is what retry() relies on.
+    if (current.error == null &&
+        (current.page > 0 || current.items.isNotEmpty)) {
+      return;
+    }
     // Keep existing items visible while the cached page is being read.
-    state = state.copyWith(isLoading: true, error: null);
+    state = current.copyWith(isLoading: true, error: null);
     await _consume(1);
   }
 
@@ -94,19 +104,24 @@ mixin _FeedPaging {
     try {
       await for (final FeedPage result in watchPage(page)) {
         if (!ref.mounted) return;
-        final Map<int, List<VideoCardModel>> pages = Map<int, List<VideoCardModel>>.from(
-          state.pages,
-        );
+        final HomeFeedState current = state;
+        final Map<int, List<VideoCardModel>> pages =
+            Map<int, List<VideoCardModel>>.from(current.pages);
         pages[result.page] = result.items;
         final List<int> ordered = pages.keys.toList()..sort();
         final List<VideoCardModel> flat = <VideoCardModel>[
           for (final int key in ordered) ...pages[key]!,
         ];
+        // A cached page can arrive after a later page's network result (or a
+        // second loadMore subscription can overlap). Keep the cursor and
+        // hasMore from the furthest page so focus-driven loadMore() never
+        // rewinds to an already-fetched page and requests it twice.
+        final bool newest = result.page >= current.page;
         state = HomeFeedState(
           items: flat,
           pages: pages,
-          page: result.page,
-          hasMore: result.hasMore,
+          page: newest ? result.page : current.page,
+          hasMore: newest ? result.hasMore : current.hasMore,
           isLoading: false,
           isLoadingMore: false,
         );
