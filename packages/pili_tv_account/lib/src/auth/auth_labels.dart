@@ -48,7 +48,8 @@ class AuthLabels {
   String get history => zh ? '观看记录' : 'Watch history';
   String get historyHint => zh ? '最近观看的视频' : 'Recently watched videos';
   String get subscriptions => zh ? '我的订阅' : 'Subscriptions';
-  String get subscriptionsHint => zh ? '关注的 UP 主与番剧' : 'Creators and shows you follow';
+  String get subscriptionsHint =>
+      zh ? '关注的 UP 主与番剧' : 'Creators and shows you follow';
   String get subscriptionUnavailable =>
       zh ? '订阅数据暂未接入' : 'Subscriptions are not available yet';
   String get subscriptionUnavailableHint =>
@@ -58,6 +59,37 @@ class AuthLabels {
   String get videos => zh ? '个视频' : 'videos';
   String get backToFolders => zh ? '返回收藏夹' : 'Folders';
   String get uid => zh ? 'UID' : 'UID';
+
+  // Settings / privacy / cache copy migrated from PiliPlus' Mine header actions.
+  String get privacyTitle => zh ? '无痕模式' : 'Incognito mode';
+  String get privacyHint => zh
+      ? '本次运行不携带账号 Cookie，不读取观看记录、收藏和稍后再看'
+      : 'Guest requests for this run; no history, favourites or watch-later';
+  String get privacyOn => zh ? '已开启' : 'On';
+  String get privacyOff => zh ? '已关闭' : 'Off';
+  String get privacyLibraryHint =>
+      zh ? '无痕模式下不加载账号记录' : 'Account lists are hidden in incognito mode';
+  String get disablePrivacy => zh ? '关闭无痕模式' : 'Turn off incognito';
+  String get cacheTitle => zh ? '缓存管理' : 'Cache management';
+  String get cacheHint => zh
+      ? '缓存首页、分区、详情和评论数据，用于离线快速打开；不下载视频'
+      : 'Stores feeds, details and comments for offline use; no video downloads';
+  String get cacheEmpty => zh ? '暂无缓存' : 'No cached data';
+  String get clearCache => zh ? '清空缓存' : 'Clear cache';
+  String get cacheClear => zh ? '清空缓存' : 'Clear cache';
+  String get cacheClearing => zh ? '正在清空…' : 'Clearing…';
+  String get cacheFeedPages => zh ? ' Feed 页' : ' feed pages';
+  String get cacheVideos => zh ? '视频卡片' : 'video cards';
+  String get cacheDetails => zh ? '详情' : 'details';
+  String get cacheComments => zh ? '评论页' : 'comment pages';
+  String get cacheJson => zh ? '其他条目' : 'other entries';
+  String get switchAccount => zh ? '切换账号' : 'Switch account';
+  String get switchAccountHint =>
+      zh ? '退出当前账号后重新扫码登录' : 'Sign out, then scan a new QR code';
+  String get switchAccountConfirm => zh ? '确认切换账号？' : 'Switch accounts?';
+  String get switchAccountConfirmHint =>
+      zh ? '当前账号会退出，取消则保持登录' : 'The current account will be signed out';
+  String get confirm => zh ? '确认' : 'Confirm';
 
   /// Shown when an action needs an account and the user cancelled the prompt.
   String get signInRequired => zh ? '该操作需要登录' : 'Sign in to use this';

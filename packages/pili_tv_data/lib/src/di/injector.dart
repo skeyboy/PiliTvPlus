@@ -38,6 +38,12 @@ final String _buvid3 = () {
   return '${hex(8)}-${hex(4)}-${hex(4)}-${hex(4)}-${hex(12)}infoc';
 }();
 
+/// Whether a request must keep the real account cookie while incognito mode is
+/// active. Content endpoints deliberately do not match: history, favourites and
+/// watch-later are account data and must become guest requests in that mode.
+bool requestUsesAccountCookies(String path) =>
+    path.contains('/x/web-interface/nav') || path.contains('/passport-login/');
+
 /// Provides the configured HTTP client for Retrofit repositories.
 @module
 abstract class PiliDataModule {
@@ -61,11 +67,16 @@ abstract class PiliDataModule {
       InterceptorsWrapper(
         onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
           // The device cookie goes out on every request; the account cookie,
-          // when there is one, is appended after it (see [_buvid3]).
+          // when there is one, is appended after it (see [_buvid3]). Nav and
+          // passport endpoints keep the real account even in incognito mode;
+          // every content request uses the privacy-aware header instead.
           final String device = 'buvid3=$_buvid3';
-          options.headers['Cookie'] = cookies.hasSession
-              ? '$device; ${cookies.header}'
-              : device;
+          final String account = requestUsesAccountCookies(options.path)
+              ? cookies.accountHeader
+              : cookies.header;
+          options.headers['Cookie'] = account.isEmpty
+              ? device
+              : '$device; $account';
           handler.next(options);
         },
       ),

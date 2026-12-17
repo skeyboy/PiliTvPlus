@@ -4,20 +4,17 @@ import 'package:pili_tv_cache/pili_tv_cache.dart';
 
 AppDatabase _newDb() => AppDatabase(NativeDatabase.memory());
 
-CachedVideoCard card(
-  String bvid, {
-  int views = 0,
-  int danmaku = 0,
-}) => CachedVideoCard(
-  bvid: bvid,
-  title: 'title-$bvid',
-  coverUrl: 'https://img/$bvid.png',
-  author: 'author-$bvid',
-  badge: '',
-  durationSeconds: 100,
-  viewCount: views,
-  danmakuCount: danmaku,
-);
+CachedVideoCard card(String bvid, {int views = 0, int danmaku = 0}) =>
+    CachedVideoCard(
+      bvid: bvid,
+      title: 'title-$bvid',
+      coverUrl: 'https://img/$bvid.png',
+      author: 'author-$bvid',
+      badge: '',
+      durationSeconds: 100,
+      viewCount: views,
+      danmakuCount: danmaku,
+    );
 
 void main() {
   group('CacheMerger', () {
@@ -32,26 +29,38 @@ void main() {
     });
 
     test('empty bvid rows are dropped', () {
-      final merged = CacheMerger.mergeCards(
-        [card('')],
-        [card('x'), card('')],
-      );
+      final merged = CacheMerger.mergeCards([card('')], [card('x'), card('')]);
       expect(merged.map((e) => e.bvid), ['x']);
     });
 
     test('isFresh respects ttl and future timestamps', () {
       final now = DateTime(2026, 1, 1, 12);
       expect(
-        CacheMerger.isFresh(now.subtract(const Duration(hours: 1)), const Duration(hours: 2), now: now),
+        CacheMerger.isFresh(
+          now.subtract(const Duration(hours: 1)),
+          const Duration(hours: 2),
+          now: now,
+        ),
         isTrue,
       );
       expect(
-        CacheMerger.isFresh(now.subtract(const Duration(hours: 3)), const Duration(hours: 2), now: now),
+        CacheMerger.isFresh(
+          now.subtract(const Duration(hours: 3)),
+          const Duration(hours: 2),
+          now: now,
+        ),
         isFalse,
       );
-      expect(CacheMerger.isFresh(null, const Duration(hours: 2), now: now), isFalse);
       expect(
-        CacheMerger.isFresh(now.add(const Duration(minutes: 1)), const Duration(hours: 2), now: now),
+        CacheMerger.isFresh(null, const Duration(hours: 2), now: now),
+        isFalse,
+      );
+      expect(
+        CacheMerger.isFresh(
+          now.add(const Duration(minutes: 1)),
+          const Duration(hours: 2),
+          now: now,
+        ),
         isFalse,
       );
     });
@@ -158,6 +167,36 @@ void main() {
       await store.clear();
       expect(await store.readFeed(CacheKeys.feed('recommend'), 1), isNull);
       expect(await store.readDetail('BV1'), isNull);
+      await db.close();
+    });
+
+    test('stats counts each table and clears back to empty', () async {
+      final db = _newDb();
+      final store = CacheStore(db);
+      final empty = await store.stats();
+      expect(empty.totalEntries, 0);
+      expect(empty.lastUpdated, isNull);
+
+      await store.writeFeed(
+        feedKey: CacheKeys.feed('recommend'),
+        page: 1,
+        items: [card('a'), card('b')],
+        hasMore: true,
+      );
+      await store.writeDetail('BV1', '{}');
+      await store.writeCommentPage(42, 0, '{"next":1}');
+
+      final stats = await store.stats();
+      expect(stats.feedPages, 1);
+      expect(stats.videos, 2);
+      expect(stats.details, 1);
+      expect(stats.commentPages, 1);
+      expect(stats.jsonEntries, 0);
+      expect(stats.totalEntries, 5);
+      expect(stats.lastUpdated, isNotNull);
+
+      await store.clear();
+      expect((await store.stats()).totalEntries, 0);
       await db.close();
     });
   });

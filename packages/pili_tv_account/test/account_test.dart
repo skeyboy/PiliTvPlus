@@ -6,12 +6,18 @@ import 'package:pili_tv_core/pili_tv_core.dart';
 import 'package:pili_tv_data/pili_tv_data.dart';
 import 'package:pili_tv_account/src/auth/auth_labels.dart';
 import 'package:pili_tv_account/src/providers/auth_providers.dart';
+import 'package:pili_tv_account/src/providers/privacy_provider.dart';
 
 class FakeAuthRepository implements AuthRepository {
   final requests = <Completer<LoginQrData?>>[];
   int polls = 0;
+  bool anonymous = false;
   @override
   AuthSession get session => const AuthSession();
+  @override
+  bool get isAnonymous => anonymous;
+  @override
+  void setAnonymous(bool value) => anonymous = value;
   @override
   Future<AuthSession> restoreLocal() async => session;
   @override
@@ -83,6 +89,28 @@ void main() {
     getIt.registerSingleton<AuthRepository>(repository);
   });
   tearDown(() async => getIt.reset());
+
+  test(
+    'incognito provider toggles repository without dropping the session',
+    () {
+      final container = ProviderContainer();
+      expect(container.read(authPrivacyProvider), isFalse);
+      expect(repository.session.isLogin, isFalse);
+
+      container.read(authPrivacyProvider.notifier).set(true);
+      expect(repository.anonymous, isTrue);
+      expect(container.read(authPrivacyProvider), isTrue);
+      expect(repository.session.isLogin, isFalse);
+
+      container.read(authPrivacyProvider.notifier).set(true);
+      expect(repository.anonymous, isTrue);
+
+      container.read(authPrivacyProvider.notifier).set(false);
+      expect(repository.anonymous, isFalse);
+      expect(container.read(authPrivacyProvider), isFalse);
+      container.dispose();
+    },
+  );
 
   testWidgets('closing during QR creation never restarts polling', (
     tester,

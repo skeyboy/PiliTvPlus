@@ -1,3 +1,5 @@
+export 'package:pili_tv_cache/pili_tv_cache.dart' show CacheStats, CacheStore;
+
 export 'src/auth/auth_session_store.dart';
 export 'src/auth/session_cookies.dart';
 export 'src/di/injector.dart';

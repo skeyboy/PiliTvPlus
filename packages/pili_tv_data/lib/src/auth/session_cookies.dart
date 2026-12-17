@@ -7,16 +7,33 @@ import 'package:injectable/injectable.dart';
 @lazySingleton
 class SessionCookies {
   String _header = '';
+  bool _anonymous = false;
 
-  String get header => _header;
+  /// Cookie header for ordinary content requests.
+  ///
+  /// PiliPlus' incognito mode keeps the signed-in profile on screen while
+  /// sending content requests as a guest. The account cookie remains available
+  /// through [accountHeader] for endpoints that must keep working (nav/profile,
+  /// login polling), so toggling incognito never logs the user out.
+  String get header => _anonymous ? '' : _header;
 
-  bool get hasSession => _header.isNotEmpty;
+  /// Cookie header reserved for account/login endpoints.
+  String get accountHeader => _header;
+
+  bool get isAnonymous => _anonymous;
+
+  bool get hasSession => header.isNotEmpty;
 
   void update(String header) {
     _header = header;
   }
 
+  void setAnonymous(bool anonymous) {
+    _anonymous = anonymous;
+  }
+
   void clear() {
     _header = '';
+    _anonymous = false;
   }
 }

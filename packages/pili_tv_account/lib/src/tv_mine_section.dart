@@ -13,7 +13,9 @@ import 'package:pili_tv_ui/pili_tv_ui.dart';
 import 'auth/auth_controller.dart';
 import 'auth/auth_labels.dart';
 import 'providers/auth_providers.dart';
+import 'providers/cache_provider.dart';
 import 'providers/nav_stat_provider.dart';
+import 'providers/privacy_provider.dart';
 import 'providers/user_library_provider.dart';
 
 /// One selectable destination inside the "Mine" section.
@@ -94,7 +96,33 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   final FocusNode _folderRefreshNode = FocusNode(
     debugLabel: 'TvMine-folderRefresh',
   );
-  final FocusNode _feedRefreshNode = FocusNode(debugLabel: 'TvMine-feedRefresh');
+  final FocusNode _feedRefreshNode = FocusNode(
+    debugLabel: 'TvMine-feedRefresh',
+  );
+
+  // Settings targets. The density nodes also make Right from the settings rail
+  // entry deterministic; before this, _focusPreview had no attached target and
+  // the remote could not enter the settings pane at all.
+  final FocusNode _densityLooseNode = FocusNode(
+    debugLabel: 'TvMine-densityLoose',
+  );
+  final FocusNode _densityCompactNode = FocusNode(
+    debugLabel: 'TvMine-densityCompact',
+  );
+  final FocusNode _privacyNode = FocusNode(debugLabel: 'TvMine-privacy');
+  final FocusNode _cacheClearNode = FocusNode(debugLabel: 'TvMine-cacheClear');
+  final FocusNode _switchAccountNode = FocusNode(
+    debugLabel: 'TvMine-switchAccount',
+  );
+  final FocusNode _switchAccountConfirmNode = FocusNode(
+    debugLabel: 'TvMine-switchAccountConfirm',
+  );
+  final FocusNode _switchAccountCancelNode = FocusNode(
+    debugLabel: 'TvMine-switchAccountCancel',
+  );
+
+  bool _clearingCache = false;
+  bool _confirmSwitchAccount = false;
 
   /// Set while a favourites folder's videos are shown instead of the folder
   /// list. Back returns to the list before it returns to the rail.
@@ -116,6 +144,13 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     _retryNode.dispose();
     _folderRefreshNode.dispose();
     _feedRefreshNode.dispose();
+    _densityLooseNode.dispose();
+    _densityCompactNode.dispose();
+    _privacyNode.dispose();
+    _cacheClearNode.dispose();
+    _switchAccountNode.dispose();
+    _switchAccountConfirmNode.dispose();
+    _switchAccountCancelNode.dispose();
     super.dispose();
   }
 
@@ -131,6 +166,16 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   String get _densityNote => _isEnglish
       ? 'Takes effect once you go back to Home or a category page.'
       : '切换后回到首页/分区页即生效';
+
+  FocusNode get _densitySelectedNode =>
+      TvLayoutSettings.gridColumns.value == TvLayoutSettings.compactColumns
+      ? _densityCompactNode
+      : _densityLooseNode;
+
+  FocusNode get _densityOtherNode =>
+      TvLayoutSettings.gridColumns.value == TvLayoutSettings.compactColumns
+      ? _densityLooseNode
+      : _densityCompactNode;
 
   /// QR-flow labels that the shared slang catalog does not cover yet.
   AuthLabels get _labels => AuthLabels.current();
@@ -379,11 +424,7 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
                 shape: BoxShape.circle,
                 border: Border.all(color: TvPalette.background, width: 2),
               ),
-              child: const Icon(
-                Icons.star,
-                size: 11,
-                color: Colors.white,
-              ),
+              child: const Icon(Icons.star, size: 11, color: Colors.white),
             ),
           ),
         ],
@@ -834,6 +875,9 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   Widget _buildLibraryPreview(_MineEntry entry) {
     final AuthSession session = ref.watch(authSessionProvider);
     if (!session.isLogin) return _buildSignInPrompt(entry);
+    if (ref.watch(authPrivacyProvider)) {
+      return _buildPrivacyLibraryPrompt(entry);
+    }
     // The TV data layer has no subscription endpoint (only favourites, watch
     // later and history). Disclose that plainly instead of showing an empty or
     // — worse — a fake list.
@@ -850,6 +894,53 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     };
     return _buildVideoFeedPreview(entry, key);
   }
+
+  /// PiliPlus' incognito mode is reflected in the library pane as an explicit
+  /// state rather than a misleading empty list. The button turns it off and
+  /// re-focuses the refreshed pane.
+  Widget _buildPrivacyLibraryPrompt(_MineEntry entry) => _panel(
+    child: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const Icon(
+            Icons.privacy_tip_outlined,
+            size: 56,
+            color: TvPalette.outline,
+          ),
+          const SizedBox(height: TvSpacing.md),
+          Text(
+            entry.label,
+            style: const TextStyle(
+              color: TvPalette.onBackground,
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: TvSpacing.xs),
+          Text(
+            _labels.privacyLibraryHint,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: TvPalette.onBackgroundMuted,
+              fontSize: 16,
+            ),
+          ),
+          const SizedBox(height: TvSpacing.md),
+          _panelButton(
+            node: _gridFirstNode,
+            label: _labels.disablePrivacy,
+            onActivate: () {
+              ref.read(authPrivacyProvider.notifier).set(false);
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _focusPreview();
+              });
+            },
+          ),
+        ],
+      ),
+    ),
+  );
 
   /// Honest disclosure for the subscription destination: the entry exists on
   /// PC, but this TV build has no data source behind it. No focusable decoy is
@@ -1125,9 +1216,9 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
           firstNode: _gridFirstNode,
           // Up from the first row lands on the pane header; in a folder it
           // lands on the back button before the refresh control.
-          onExitUp: () => (
-            _activeFolder != null ? _folderBackNode : _feedRefreshNode
-          ).requestFocus(),
+          onExitUp: () =>
+              (_activeFolder != null ? _folderBackNode : _feedRefreshNode)
+                  .requestFocus(),
           onItemFocused: (int index) {
             // A fixed `-3` threshold missed the first cell of the last row in
             // the compact 4-column layout. Compare rows using the live column
@@ -1225,6 +1316,139 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
     ),
   );
 
+  Widget _settingsHeading(IconData icon, String label) => Row(
+    children: <Widget>[
+      Icon(icon, size: 18, color: TvPalette.primary),
+      const SizedBox(width: TvSpacing.xs),
+      Expanded(
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: TvPalette.onBackgroundMuted,
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.4,
+          ),
+        ),
+      ),
+    ],
+  );
+
+  /// One settings action with a value pill. The whole row is the focus target,
+  /// so the remote never has to land on a tiny switch or icon.
+  Widget _buildSettingRow({
+    required FocusNode node,
+    required IconData icon,
+    required String label,
+    required String hint,
+    required String value,
+    required VoidCallback onActivate,
+  }) => TvFocusable(
+    focusNode: node,
+    onActivate: onActivate,
+    child: Container(
+      constraints: _minTarget,
+      padding: const EdgeInsets.symmetric(
+        horizontal: TvSpacing.md,
+        vertical: TvSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: TvPalette.surfaceRaised,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: TvPalette.outline),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, size: 20, color: TvPalette.primary),
+          const SizedBox(width: TvSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: TvPalette.onBackground,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  hint,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: TvPalette.onBackgroundMuted,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (value.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: TvSpacing.sm),
+              child: Text(
+                value,
+                style: const TextStyle(
+                  color: TvPalette.primary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  String _cacheSummary(CacheStats stats) {
+    if (stats.totalEntries == 0) return _labels.cacheEmpty;
+    return '${stats.totalEntries}'
+        ' · ${stats.feedPages} ${_labels.cacheFeedPages}'
+        ' · ${stats.videos} ${_labels.cacheVideos}'
+        ' · ${stats.details} ${_labels.cacheDetails}'
+        ' · ${stats.commentPages} ${_labels.cacheComments}';
+  }
+
+  void _clearCache() {
+    if (_clearingCache) return;
+    setState(() => _clearingCache = true);
+    getIt<CacheStore>().clear().whenComplete(() {
+      if (!mounted) return;
+      ref.invalidate(cacheStatsProvider);
+      setState(() => _clearingCache = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _cacheClearNode.requestFocus();
+      });
+    });
+  }
+
+  void _cancelSwitchAccount() {
+    setState(() => _confirmSwitchAccount = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _switchAccountNode.requestFocus();
+    });
+  }
+
+  Future<void> _switchAccount() async {
+    if (!_confirmSwitchAccount) return;
+    setState(() => _confirmSwitchAccount = false);
+    await ref.read(authSessionProvider.notifier).signOut();
+    ref.invalidate(authPrivacyProvider);
+    if (!mounted) return;
+    await _requireSignIn();
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _settingsNode.requestFocus();
+    });
+  }
+
   /// Square icon target used by pane headers; keeps a 48dp D-pad landing area
   /// while staying visually lighter than the text buttons.
   Widget _paneIconButton({
@@ -1257,94 +1481,166 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   ///
   /// The panel is scrollable so it never overflows on short viewports
   /// (the TV canvas is 540 logical pixels tall).
-  Widget _buildSettingsPreview() => _panel(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.all(TvSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              const Icon(Icons.tune, size: 24, color: TvPalette.primary),
-              const SizedBox(width: TvSpacing.sm),
-              Expanded(
-                child: Text(
-                  t.mine.settings,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: TvPalette.onBackground,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
+  Widget _buildSettingsPreview() {
+    final bool privacy = ref.watch(authPrivacyProvider);
+    final AsyncValue<CacheStats> cache = ref.watch(cacheStatsProvider);
+    return _panel(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(TvSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                const Icon(Icons.tune, size: 24, color: TvPalette.primary),
+                const SizedBox(width: TvSpacing.sm),
+                Expanded(
+                  child: Text(
+                    t.mine.settings,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: TvPalette.onBackground,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: TvSpacing.xs),
-          Text(
-            t.mine.settingsHint,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: TvPalette.onBackgroundMuted,
-              fontSize: 15,
+              ],
             ),
-          ),
-          const SizedBox(height: TvSpacing.lg),
-          Text(
-            _densityLabel,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: TvPalette.onBackgroundMuted,
-              fontSize: 15,
-              fontWeight: FontWeight.w500,
-              letterSpacing: 0.4,
-            ),
-          ),
-          const SizedBox(height: TvSpacing.sm),
-          ValueListenableBuilder<int>(
-            valueListenable: TvLayoutSettings.gridColumns,
-            builder: (BuildContext context, int columns, Widget? child) {
-              return IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Expanded(
-                      child: _buildDensityOption(
-                        columns: TvLayoutSettings.looseColumns,
-                        label: _looseLabel,
-                        selected: columns == TvLayoutSettings.looseColumns,
-                      ),
-                    ),
-                    const SizedBox(width: TvSpacing.md),
-                    Expanded(
-                      child: _buildDensityOption(
-                        columns: TvLayoutSettings.compactColumns,
-                        label: _compactLabel,
-                        selected: columns == TvLayoutSettings.compactColumns,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: TvSpacing.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              const Icon(
-                Icons.info_outline,
-                size: 16,
+            const SizedBox(height: TvSpacing.xs),
+            Text(
+              t.mine.settingsHint,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
                 color: TvPalette.onBackgroundMuted,
+                fontSize: 15,
               ),
-              const SizedBox(width: TvSpacing.xs),
-              Expanded(
-                child: Text(
-                  _densityNote,
+            ),
+            const SizedBox(height: TvSpacing.lg),
+            Text(
+              _densityLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: TvPalette.onBackgroundMuted,
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                letterSpacing: 0.4,
+              ),
+            ),
+            const SizedBox(height: TvSpacing.sm),
+            ValueListenableBuilder<int>(
+              valueListenable: TvLayoutSettings.gridColumns,
+              builder: (BuildContext context, int columns, Widget? child) {
+                return IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Expanded(
+                        child: _buildDensityOption(
+                          columns: TvLayoutSettings.looseColumns,
+                          label: _looseLabel,
+                          selected: columns == TvLayoutSettings.looseColumns,
+                          focusNode: _densityLooseNode,
+                        ),
+                      ),
+                      const SizedBox(width: TvSpacing.md),
+                      Expanded(
+                        child: _buildDensityOption(
+                          columns: TvLayoutSettings.compactColumns,
+                          label: _compactLabel,
+                          selected: columns == TvLayoutSettings.compactColumns,
+                          focusNode: _densityCompactNode,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: TvSpacing.md),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Icon(
+                  Icons.info_outline,
+                  size: 16,
+                  color: TvPalette.onBackgroundMuted,
+                ),
+                const SizedBox(width: TvSpacing.xs),
+                Expanded(
+                  child: Text(
+                    _densityNote,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: TvPalette.onBackgroundMuted,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: TvSpacing.lg),
+            _settingsHeading(Icons.privacy_tip_outlined, _labels.privacyTitle),
+            const SizedBox(height: TvSpacing.sm),
+            _buildSettingRow(
+              node: _privacyNode,
+              icon: privacy
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
+              label: _labels.privacyTitle,
+              hint: _labels.privacyHint,
+              value: privacy ? _labels.privacyOn : _labels.privacyOff,
+              onActivate: () =>
+                  ref.read(authPrivacyProvider.notifier).set(!privacy),
+            ),
+            const SizedBox(height: TvSpacing.lg),
+            _settingsHeading(Icons.storage_outlined, _labels.cacheTitle),
+            const SizedBox(height: TvSpacing.sm),
+            Text(
+              _labels.cacheHint,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: TvPalette.onBackgroundMuted,
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: TvSpacing.xs),
+            Text(
+              cache.maybeWhen(
+                data: _cacheSummary,
+                loading: () => t.common.loading,
+                orElse: () => t.common.error,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: TvPalette.onBackground,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: TvSpacing.sm),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _panelButton(
+                node: _cacheClearNode,
+                label: _clearingCache ? t.common.loading : _labels.clearCache,
+                onActivate: _clearCache,
+              ),
+            ),
+            if (ref.watch(authSessionProvider).isLogin) ...<Widget>[
+              const SizedBox(height: TvSpacing.lg),
+              _settingsHeading(Icons.swap_horiz, _labels.switchAccount),
+              const SizedBox(height: TvSpacing.sm),
+              if (_confirmSwitchAccount) ...<Widget>[
+                Text(
+                  _labels.switchAccountConfirmHint,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -1352,21 +1648,52 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
                     fontSize: 14,
                   ),
                 ),
-              ),
+                const SizedBox(height: TvSpacing.sm),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: _panelButton(
+                        node: _switchAccountConfirmNode,
+                        label: _labels.confirm,
+                        onActivate: _switchAccount,
+                      ),
+                    ),
+                    const SizedBox(width: TvSpacing.md),
+                    Expanded(
+                      child: _panelButton(
+                        node: _switchAccountCancelNode,
+                        label: _labels.cancel,
+                        onActivate: _cancelSwitchAccount,
+                      ),
+                    ),
+                  ],
+                ),
+              ] else
+                _buildSettingRow(
+                  node: _switchAccountNode,
+                  icon: Icons.logout,
+                  label: _labels.switchAccount,
+                  hint: _labels.switchAccountHint,
+                  value: '',
+                  onActivate: () =>
+                      setState(() => _confirmSwitchAccount = true),
+                ),
             ],
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   /// One density choice: focus selects it, confirm also selects it.
   Widget _buildDensityOption({
     required int columns,
     required String label,
     required bool selected,
+    required FocusNode focusNode,
   }) {
     return TvFocusable(
+      focusNode: focusNode,
       onActivate: () => _applyDensity(columns),
       onFocusChanged: (bool focused) {
         if (focused) _applyDensity(columns);
@@ -1451,6 +1778,17 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
       _folderRefreshNode,
       _feedRefreshNode,
       _loginButtonNode,
+      if (_selected == _settingsIndex) ...<FocusNode>[
+        // Focus selects a density, so enter on the current value instead of
+        // silently switching a compact layout back to loose.
+        _densitySelectedNode,
+        _densityOtherNode,
+        _privacyNode,
+        _cacheClearNode,
+        _switchAccountNode,
+        _switchAccountConfirmNode,
+        _switchAccountCancelNode,
+      ],
     ]) {
       if (node.context == null) continue;
       node.requestFocus();
@@ -1460,6 +1798,7 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
 
   Future<void> _signOut() async {
     await ref.read(authSessionProvider.notifier).signOut();
+    ref.invalidate(authPrivacyProvider);
     if (!mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _settingsNode.requestFocus();

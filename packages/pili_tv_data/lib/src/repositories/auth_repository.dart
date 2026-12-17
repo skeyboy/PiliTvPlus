@@ -63,6 +63,13 @@ abstract class AuthRepository {
   /// In-memory session, restored from disk at startup.
   AuthSession get session;
 
+  /// Run-only incognito mode. The local profile stays signed in while ordinary
+  /// content requests omit the account cookie.
+  bool get isAnonymous;
+
+  /// Enables/disables incognito mode without dropping the persisted session.
+  void setAnonymous(bool anonymous);
+
   /// Restores the persisted session into memory and injects its cookies into
   /// the network client, without any network I/O.
   ///
@@ -104,6 +111,12 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   AuthSession get session => _session;
+
+  @override
+  bool get isAnonymous => _cookies.isAnonymous;
+
+  @override
+  void setAnonymous(bool anonymous) => _cookies.setAnonymous(anonymous);
 
   @override
   Future<AuthSession> restoreLocal() async {
@@ -216,6 +229,7 @@ class AuthRepositoryImpl implements AuthRepository {
             session = refreshed.session!;
           }
           _session = session;
+          _cookies.setAnonymous(false);
           await _store.write(session);
           return LoginPollOutcome(LoginPollStatus.success, session: session);
         case 86101:
@@ -227,7 +241,8 @@ class AuthRepositoryImpl implements AuthRepository {
         default:
           return LoginPollOutcome(
             LoginPollStatus.failed,
-            reason: 'poll code=${data.code}'
+            reason:
+                'poll code=${data.code}'
                 '${data.message.trim().isEmpty ? '' : ' ${data.message}'}',
           );
       }
