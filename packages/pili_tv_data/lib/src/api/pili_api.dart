@@ -132,6 +132,19 @@ abstract class PiliApi {
     @Query('fourk') int fourk = 1,
   });
 
+  /// Plain XML danmaku file for one part (`cid`).
+  ///
+  /// `comment.bilibili.com` is a separate host from the JSON API, so the
+  /// absolute URL keeps this endpoint on the same Dio client (cookies,
+  /// retries and web headers) as every other request. Retrofit returns
+  /// `String` here, i.e. `ResponseType.plain`, not decoded JSON.
+  @GET('${PiliApiConstants.danmakuBaseUrl}/{cid}.xml')
+  @Headers(<String, dynamic>{
+    'User-Agent': PiliApiConstants.webUserAgent,
+    'Referer': PiliApiConstants.referer,
+  })
+  Future<String> danmaku(@Path('cid') int cid);
+
   /// Starts a login QR handshake.
   ///
   /// Absolute URL on purpose: the passport endpoints only exist on

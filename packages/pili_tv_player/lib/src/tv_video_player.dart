@@ -7,6 +7,7 @@ import 'package:pili_tv_core/pili_tv_core.dart';
 import 'package:pili_tv_focus/pili_tv_focus.dart';
 import 'package:pili_tv_ui/pili_tv_ui.dart';
 
+import 'danmaku_overlay.dart';
 import 'playback_controller.dart';
 import 'player_labels.dart';
 import 'seek_repeat.dart';
@@ -665,13 +666,36 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
           builder: (BuildContext context, double ratio, Widget? _) {
             return AspectRatio(
               aspectRatio: ratio,
-              child: Video(
-                controller: controller.videoController,
-                // Our own remote-driven bar; media_kit's controls are
-                // touch-first and would fight the focus system for keys.
-                controls: _noControls,
-                fit: BoxFit.contain,
-                fill: const Color(0xFF000000),
+              // Danmaku sits inside the video's own aspect box, so a 4:3
+              // source never gets comments painted over its pillarbox.
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  Video(
+                    controller: controller.videoController,
+                    // Our own remote-driven bar; media_kit's controls are
+                    // touch-first and would fight the focus system for keys.
+                    controls: _noControls,
+                    fit: BoxFit.contain,
+                    fill: const Color(0xFF000000),
+                  ),
+                  if (controller.danmakuEnabled)
+                    ValueListenableBuilder<List<TvDanmakuMessage>>(
+                      valueListenable: controller.danmakuMessages,
+                      builder:
+                          (
+                            BuildContext context,
+                            List<TvDanmakuMessage> messages,
+                            Widget? _,
+                          ) => messages.isEmpty
+                          ? const SizedBox.shrink()
+                          : TvDanmakuOverlay(
+                              messages: messages,
+                              transport: controller.transport,
+                              playing: controller.isPlaying,
+                            ),
+                    ),
+                ],
               ),
             );
           },
@@ -914,6 +938,20 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                                   widget.onToggleQuality!.call();
                                 },
                               ),
+                            _ControlButton(
+                              icon: controller.danmakuEnabled
+                                  ? Icons.subtitles_rounded
+                                  : Icons.subtitles_off_rounded,
+                              semanticLabel: controller.danmakuEnabled
+                                  ? labels.danmakuOn
+                                  : labels.danmakuOff,
+                              onMoveUp: _focusAboveBottomRow,
+                              onMoveDown: _focusSurface,
+                              onActivate: () {
+                                _wake();
+                                controller.toggleDanmaku();
+                              },
+                            ),
                             if (hasEpisodes)
                               _ControlButton(
                                 icon: Icons.playlist_play_rounded,

@@ -8,6 +8,7 @@ export 'src/models/category_section.dart';
 export 'src/models/category_subcategory.dart';
 export 'src/models/comment_item.dart';
 export 'src/models/comment_page.dart';
+export 'src/models/danmaku_item.dart';
 export 'src/models/feed_page.dart';
 export 'src/models/feed_tab.dart';
 export 'src/models/login_poll_data.dart';

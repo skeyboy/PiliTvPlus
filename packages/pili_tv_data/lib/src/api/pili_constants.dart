@@ -12,6 +12,9 @@ abstract final class PiliApiConstants {
   /// with "Sign-in failed — try again". Measured: `passport.bilibili.com`
   /// returns `200 application/json` with `qrcode_key` + `url`.
   static const String passportBaseUrl = 'https://passport.bilibili.com';
+
+  /// Host serving the plain XML danmaku file for one `cid`.
+  static const String danmakuBaseUrl = 'https://comment.bilibili.com';
   static const String popularPath = '/x/web-interface/popular';
   static const String recommendPath =
       '/x/web-interface/wbi/index/top/feed/rcmd';

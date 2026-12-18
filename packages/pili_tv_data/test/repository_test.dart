@@ -51,6 +51,9 @@ class FakePiliApi implements PiliApi {
   Future<String> history({int max = 0, int pageSize = 20}) async => historyJson;
 
   @override
+  Future<String> danmaku(int cid) => throw UnimplementedError();
+
+  @override
   Future<PopularResponse> popular({int page = 1, int pageSize = 20}) =>
       throw UnimplementedError();
 

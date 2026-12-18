@@ -5,6 +5,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:pili_tv_platform/pili_tv_platform.dart';
 
+import 'danmaku_overlay.dart';
 import 'player_bootstrap.dart';
 import 'stream_source.dart';
 
@@ -203,6 +204,30 @@ class TvPlaybackController extends ChangeNotifier {
   /// without asking mpv on every build.
   final ValueNotifier<double> aspectRatio = ValueNotifier<double>(16 / 9);
 
+  /// Decoded danmaku for the current part. Separate notifier: a late-arriving
+  /// XML payload must only repaint the overlay, not the control bar.
+  final ValueNotifier<List<TvDanmakuMessage>> danmakuMessages =
+      ValueNotifier<List<TvDanmakuMessage>>(const <TvDanmakuMessage>[]);
+
+  /// Danmaku is on by default, matching the web player. The toggle lives on
+  /// the controller so it survives an in-place episode switch and the inline
+  /// ↔ fullscreen re-parent; only a new detail page resets it.
+  bool _danmakuEnabled = true;
+  bool get danmakuEnabled => _danmakuEnabled;
+
+  /// Replaces the overlay payload. Empty input simply hides the layer.
+  void setDanmaku(List<TvDanmakuMessage> messages) {
+    if (_disposed) return;
+    danmakuMessages.value = messages;
+  }
+
+  /// Flips the danmaku switch and lets the control bar refresh its label.
+  void toggleDanmaku() {
+    if (_disposed) return;
+    _danmakuEnabled = !_danmakuEnabled;
+    _notify();
+  }
+
   TvPlaybackStatus _status = TvPlaybackStatus.idle;
   bool _disposed = false;
 
@@ -298,6 +323,9 @@ class TvPlaybackController extends ChangeNotifier {
     _completed = false;
     _lastPlaying = false;
     _preferProgressive = false;
+    // The next part's danmaku is loaded by the host; do not paint the old
+    // part's comments over the new picture in the meantime.
+    danmakuMessages.value = const <TvDanmakuMessage>[];
     _setTransport(const TvPlaybackProgress());
     aspectRatio.value = 16 / 9;
     await _runLoad();
@@ -941,6 +969,7 @@ class TvPlaybackController extends ChangeNotifier {
     _subs.clear();
     transport.dispose();
     aspectRatio.dispose();
+    danmakuMessages.dispose();
     final Player? audio = _audioPlayer;
     _audioPlayer = null;
     if (audio != null) {

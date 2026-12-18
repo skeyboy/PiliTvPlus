@@ -6,6 +6,7 @@ import 'package:pili_tv_cache/pili_tv_cache.dart';
 import '../models/category_section.dart';
 import '../models/category_subcategory.dart';
 import '../models/comment_page.dart';
+import '../models/danmaku_item.dart';
 import '../models/feed_page.dart';
 import '../models/feed_tab.dart';
 import '../models/user_library.dart';
@@ -304,6 +305,10 @@ class CachingPiliRepository implements PiliRepository {
   @override
   Future<CommentPage> loadComments({required int aid, int next = 0}) =>
       _network.loadComments(aid: aid, next: next);
+
+  @override
+  Future<List<DanmakuItem>> loadDanmaku({required int cid}) =>
+      _network.loadDanmaku(cid: cid);
 
   @override
   Future<VideoPlayInfo> loadPlayInfo({

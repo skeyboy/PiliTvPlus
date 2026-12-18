@@ -14,6 +14,8 @@ class TvPlayerLabels {
   String get pause => zh ? '暂停' : 'Pause';
   String get speed => zh ? '倍速' : 'Speed';
   String get quality => zh ? '画质' : 'Quality';
+  String get danmakuOn => zh ? '弹幕已开启' : 'Danmaku on';
+  String get danmakuOff => zh ? '弹幕已关闭' : 'Danmaku off';
   String get seekBackHint => zh ? '快退 10 秒' : 'Back 10s';
   String get seekForwardHint => zh ? '快进 10 秒' : 'Forward 10s';
   String get fullscreen => zh ? '全屏' : 'Fullscreen';

@@ -8,6 +8,7 @@ import '../lib/src/cache/caching_repository.dart';
 import '../lib/src/models/category_section.dart';
 import '../lib/src/models/category_subcategory.dart';
 import '../lib/src/models/comment_page.dart';
+import '../lib/src/models/danmaku_item.dart';
 import '../lib/src/models/feed_page.dart';
 import '../lib/src/models/feed_tab.dart';
 import '../lib/src/models/user_library.dart';
@@ -125,6 +126,10 @@ class FakeNetwork implements PiliRepository {
   @override
   Future<CommentPage> loadComments({required int aid, int next = 0}) async =>
       const CommentPage();
+
+  @override
+  Future<List<DanmakuItem>> loadDanmaku({required int cid}) async =>
+      const <DanmakuItem>[];
 
   @override
   Future<VideoPlayInfo> loadPlayInfo({

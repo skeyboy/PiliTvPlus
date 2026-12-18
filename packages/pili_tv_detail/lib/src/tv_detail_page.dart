@@ -362,6 +362,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     unawaited(
       playback.switchSource(bvid: bvid, cid: episode.cid, startAt: startAt),
     );
+    unawaited(_loadDanmaku(playback, episode.cid));
   }
 
   /// Auto-advance one episode of the current season.
@@ -1627,6 +1628,7 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
     _playback = next;
     _playbackDetailBvid = model.bvid;
     _playingBvid = model.bvid;
+    unawaited(_loadDanmaku(next, model.cid));
     if (current != null) {
       if (current.isReady) _resumeAt[current.bvid] = current.position;
       WidgetsBinding.instance.addPostFrameCallback((_) => current.dispose());
@@ -1638,6 +1640,37 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
       // autofocuses the player), so the retry pill lights up on its own — no
       // need to steal focus back from the right-hand panel.
     });
+  }
+
+  /// Loads and injects the XML danmaku for one part.
+  ///
+  /// Kept outside the player so the player package stays free of the data
+  /// layer; it only receives already-decoded, paint-ready messages. A stale
+  /// response (the viewer switched parts again) is dropped rather than
+  /// painting comments over the wrong video.
+  Future<void> _loadDanmaku(TvPlaybackController controller, int cid) async {
+    if (cid <= 0) return;
+    try {
+      final List<DanmakuItem> items = await getIt<PiliRepository>().loadDanmaku(
+        cid: cid,
+      );
+      if (!mounted || !identical(_playback, controller)) return;
+      controller.setDanmaku(
+        items
+            .map(
+              (DanmakuItem item) => TvDanmakuMessage(
+                at: item.time,
+                text: item.text,
+                color: Color(item.color),
+                mode: item.mode,
+                fontSize: item.fontSize,
+              ),
+            )
+            .toList(growable: false),
+      );
+    } catch (_) {
+      // Danmaku is decoration; playback must survive an API or parse failure.
+    }
   }
 
   /// Resolves a playable stream for the player's [TvStreamResolver] port.

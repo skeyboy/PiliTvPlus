@@ -8,6 +8,7 @@ import '../models/category_section.dart';
 import '../models/category_subcategory.dart';
 import '../models/comment_page.dart';
 import '../models/comment_item.dart';
+import '../models/danmaku_item.dart';
 import '../models/feed_page.dart';
 import '../models/feed_tab.dart';
 import '../models/play_url_data.dart';
@@ -63,6 +64,15 @@ abstract class PiliRepository {
   /// Network/parsing failures yield an empty, terminal [CommentPage] instead
   /// of throwing, so the detail UI can degrade gracefully.
   Future<CommentPage> loadComments({required int aid, int next = 0});
+
+  /// Danmaku comments for the part identified by numeric [cid].
+  ///
+  /// Defaults to an empty list so repositories that only serve playback data
+  /// (test fakes, lightweight implementations) stay valid. The real
+  /// implementation caches by `cid` and degrades to an empty list on network
+  /// or XML failures, matching [loadComments]'s no-throw contract.
+  Future<List<DanmakuItem>> loadDanmaku({required int cid}) async =>
+      const <DanmakuItem>[];
 
   /// Progressive MP4 stream for [cid] of [bvid].
   ///
@@ -130,6 +140,52 @@ class PiliRepositoryImpl extends PiliRepository {
   PiliRepositoryImpl(this._api);
 
   final PiliApi _api;
+
+  /// Parsed danmaku files, keyed by part `cid`.
+  ///
+  /// A season's parts are revisited often (back navigation, quality switches,
+  /// auto-play), so keeping the payload in memory avoids a lot of duplicate
+  /// XML downloads without touching SQLite for transient presentation data.
+  final Map<int, List<DanmakuItem>> _danmaku = <int, List<DanmakuItem>>{};
+
+  /// In-flight requests, so rapid episode switches cannot fetch one `cid`
+  /// twice and publish the slower response last.
+  final Map<int, Future<List<DanmakuItem>>> _danmakuInFlight =
+      <int, Future<List<DanmakuItem>>>{};
+
+  @override
+  Future<List<DanmakuItem>> loadDanmaku({required int cid}) {
+    if (cid <= 0) return Future<List<DanmakuItem>>.value(const <DanmakuItem>[]);
+    final List<DanmakuItem>? cached = _danmaku[cid];
+    if (cached != null) return Future<List<DanmakuItem>>.value(cached);
+    final Future<List<DanmakuItem>>? pending = _danmakuInFlight[cid];
+    if (pending != null) return pending;
+
+    final Future<List<DanmakuItem>> request = _fetchDanmaku(cid).whenComplete(
+      () {
+        // Must be a void body: returning `remove`'s value would make
+        // `whenComplete` await the in-flight future itself and deadlock.
+        _danmakuInFlight.remove(cid);
+      },
+    );
+    _danmakuInFlight[cid] = request;
+    return request;
+  }
+
+  Future<List<DanmakuItem>> _fetchDanmaku(int cid) async {
+    try {
+      final String xml = await _api.danmaku(cid);
+      final List<DanmakuItem> items = parseDanmakuXml(xml);
+      // An empty payload may be a transient block/rate-limit; keep the
+      // success cache for real data so a later visit can still recover.
+      if (items.isNotEmpty) _danmaku[cid] = items;
+      return items;
+    } catch (_) {
+      // Danmaku is decoration: a blocked host or malformed XML must never
+      // stop the video from playing.
+      return const <DanmakuItem>[];
+    }
+  }
 
   @override
   Future<FeedPage> loadFeed(
