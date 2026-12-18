@@ -3,10 +3,10 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 part 'video_play_info.freezed.dart';
 part 'video_play_info.g.dart';
 
-/// UI-facing playback payload: one primary stream URL plus CDN mirrors.
+/// UI-facing playback payload.
 ///
-/// The player only needs a progressive MP4 URL, so quality descriptors and the
-/// DASH manifest are flattened away here.
+/// Progressive MP4 uses [url]. DASH uses [url] for the video-only stream and
+/// [audioUrl] for its separate audio track; the player keeps both on one clock.
 @freezed
 abstract class VideoPlayInfo with _$VideoPlayInfo {
   const factory VideoPlayInfo({
@@ -14,6 +14,9 @@ abstract class VideoPlayInfo with _$VideoPlayInfo {
     @Default(<String>[]) List<String> backupUrls,
     @Default(0) int quality,
     @Default(0) int durationSeconds,
+    @Default('') String audioUrl,
+    @Default(<String>[]) List<String> audioBackupUrls,
+    @Default(false) bool isDash,
   }) = _VideoPlayInfo;
 
   factory VideoPlayInfo.fromJson(Map<String, Object?> json) =>

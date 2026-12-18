@@ -16,6 +16,13 @@ _VideoPlayInfo _$VideoPlayInfoFromJson(Map<String, dynamic> json) =>
           const <String>[],
       quality: (json['quality'] as num?)?.toInt() ?? 0,
       durationSeconds: (json['durationSeconds'] as num?)?.toInt() ?? 0,
+      audioUrl: json['audioUrl'] as String? ?? '',
+      audioBackupUrls:
+          (json['audioBackupUrls'] as List<dynamic>?)
+              ?.map((e) => e as String)
+              .toList() ??
+          const <String>[],
+      isDash: json['isDash'] as bool? ?? false,
     );
 
 Map<String, dynamic> _$VideoPlayInfoToJson(_VideoPlayInfo instance) =>
@@ -24,4 +31,7 @@ Map<String, dynamic> _$VideoPlayInfoToJson(_VideoPlayInfo instance) =>
       'backupUrls': instance.backupUrls,
       'quality': instance.quality,
       'durationSeconds': instance.durationSeconds,
+      'audioUrl': instance.audioUrl,
+      'audioBackupUrls': instance.audioBackupUrls,
+      'isDash': instance.isDash,
     };

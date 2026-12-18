@@ -1659,6 +1659,9 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
       url: info.url,
       mirrors: info.backupUrls,
       quality: info.quality,
+      audioUrl: info.audioUrl,
+      audioMirrors: info.audioBackupUrls,
+      isDash: info.isDash,
     );
   }
 
@@ -1775,8 +1778,8 @@ class _DetailLabels {
   String get sheetHint => zh ? '按返回键关闭' : 'Back closes';
   String get quality => zh ? '画质' : 'Quality';
   String get qualityHint => zh
-      ? '当前为渐进式画面，可选 720P / 480P / 360P'
-      : 'Progressive stream: 720P / 480P / 360P';
+      ? '1080P 需登录大会员，不可用时自动降级；其余为 720P / 480P / 360P'
+      : '1080P needs a VIP account and falls back automatically; MP4: 720P / 480P / 360P';
   String get emptyDetail => zh ? '暂无视频详情' : 'No video details available';
 
   String moreFromHost(String author) =>

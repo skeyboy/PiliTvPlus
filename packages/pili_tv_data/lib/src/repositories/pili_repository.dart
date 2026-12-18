@@ -11,6 +11,7 @@ import '../models/comment_item.dart';
 import '../models/feed_page.dart';
 import '../models/feed_tab.dart';
 import '../models/play_url_data.dart';
+import '../models/play_url_response.dart';
 import '../models/popular_item.dart';
 import '../models/popular_response.dart';
 import '../models/related_response.dart';
@@ -578,6 +579,14 @@ class PiliRepositoryImpl extends PiliRepository {
     if (cid <= 0) {
       return const VideoPlayInfo(url: '');
     }
+    // 1080P+ is delivered as DASH with separate video and audio. Ask for that
+    // first when the caller wants the top tier (or leaves the choice to us).
+    // Lower tiers keep the simpler progressive-MP4 path.
+    if (quality == null || quality >= 80) {
+      final VideoPlayInfo dash = await _requestDashPlayInfo(bvid, cid, 80);
+      if (dash.url.isNotEmpty && dash.audioUrl.isNotEmpty) return dash;
+    }
+
     // Anonymous requests are capped per quality tier: a refused tier answers
     // `code != 0` rather than a lower-quality stream. When the player asks for
     // a specific tier, try it first; if it is refused (expired VIP, region
@@ -585,10 +594,10 @@ class PiliRepositoryImpl extends PiliRepository {
     // screen. The returned `quality` always describes the stream actually
     // served, so the control bar can show the real tier.
     final List<int> tiers = quality == null
-        ? const <int>[64, 32, 16]
+        ? const <int>[80, 64, 32, 16]
         : <int>[
             quality,
-            for (final int tier in const <int>[64, 32, 16])
+            for (final int tier in const <int>[80, 64, 32, 16])
               if (tier != quality) tier,
           ];
     for (final int tier in tiers) {
@@ -598,6 +607,82 @@ class PiliRepositoryImpl extends PiliRepository {
       }
     }
     return const VideoPlayInfo(url: '');
+  }
+
+  Future<VideoPlayInfo> _requestDashPlayInfo(
+    String bvid,
+    int cid,
+    int quality,
+  ) async {
+    try {
+      final PlayUrlResponse response = await _api.playUrl(
+        bvid: bvid,
+        cid: cid,
+        quality: quality,
+        fnval: 16,
+      );
+      final PlayUrlData? data = response.code == 0 ? response.data : null;
+      final PlayUrlDash? dash = data?.dash;
+      if (dash == null || dash.video.isEmpty || dash.audio.isEmpty) {
+        return const VideoPlayInfo(url: '');
+      }
+
+      final List<PlayUrlDashStream> videos =
+          dash.video
+              .where((PlayUrlDashStream item) => item.baseUrl.isNotEmpty)
+              .toList(growable: false)
+            ..sort(
+              (PlayUrlDashStream a, PlayUrlDashStream b) =>
+                  b.id.compareTo(a.id),
+            );
+      final List<PlayUrlDashStream> audios = dash.audio
+          .where((PlayUrlDashStream item) => item.baseUrl.isNotEmpty)
+          .toList(growable: false);
+      if (videos.isEmpty || audios.isEmpty) {
+        return const VideoPlayInfo(url: '');
+      }
+
+      // Prefer the requested representation. If the account is capped, Bili
+      // still returns a complete lower-tier DASH set, so select the best one
+      // that does not exceed the request and report that real tier.
+      final PlayUrlDashStream video = videos.firstWhere(
+        (PlayUrlDashStream item) => item.id <= quality,
+        orElse: () => videos.last,
+      );
+      final Iterable<PlayUrlDashStream> aac = audios.where(
+        (PlayUrlDashStream item) =>
+            item.codecs.toLowerCase().contains('mp4a') ||
+            item.mimeType.toLowerCase().contains('mp4'),
+      );
+      final List<PlayUrlDashStream> audioCandidates =
+          (aac.isEmpty ? audios : aac).toList(growable: false)..sort(
+            (PlayUrlDashStream a, PlayUrlDashStream b) =>
+                b.bandwidth.compareTo(a.bandwidth),
+          );
+      final PlayUrlDashStream audio = audioCandidates.first;
+      final String videoUrl = _secureUrl(video.baseUrl);
+      final String audioUrl = _secureUrl(audio.baseUrl);
+      if (videoUrl.isEmpty || audioUrl.isEmpty) {
+        return const VideoPlayInfo(url: '');
+      }
+      return VideoPlayInfo(
+        url: videoUrl,
+        backupUrls: video.backupUrl
+            .map(_secureUrl)
+            .where((String item) => item.isNotEmpty)
+            .toList(growable: false),
+        quality: video.id,
+        durationSeconds: (data?.timelength ?? 0) ~/ 1000,
+        audioUrl: audioUrl,
+        audioBackupUrls: audio.backupUrl
+            .map(_secureUrl)
+            .where((String item) => item.isNotEmpty)
+            .toList(growable: false),
+        isDash: true,
+      );
+    } catch (_) {
+      return const VideoPlayInfo(url: '');
+    }
   }
 
   Future<VideoPlayInfo> _requestPlayInfo(

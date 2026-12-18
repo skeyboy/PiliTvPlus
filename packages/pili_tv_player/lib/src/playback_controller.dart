@@ -149,13 +149,12 @@ class TvPlaybackController extends ChangeNotifier {
     0.75,
   ];
 
-  /// Progressive-MP4 tiers offered by the fullscreen "画质" control.
+  /// Tiers offered by the fullscreen "画质" control.
   ///
-  /// The stream is played as a single progressive URL (`fnval=0`), so only
-  /// these tiers are actually available: higher Bili tiers (1080P+, 4K) are
-  /// DASH with separate audio and cannot be played by this pipeline. Listing
-  /// them would offer a quality the player cannot deliver.
-  static const List<int> playbackQualities = <int>[64, 32, 16];
+  /// 1080P is DASH (video-only stream plus a separately clocked audio player);
+  /// 720P and below use progressive MP4. If DASH is refused, the resolver
+  /// reports the lower tier it actually served.
+  static const List<int> playbackQualities = <int>[80, 64, 32, 16];
 
   /// Currently loaded part. Mutable so [switchSource] can replace the stream
   /// in place without tearing down the mpv instance / texture.
@@ -179,6 +178,19 @@ class TvPlaybackController extends ChangeNotifier {
 
   late final Player _player;
   late final VideoController _videoController;
+
+  /// DASH audio runs on its own libmpv instance. The video player is the clock
+  /// master; [_audioSyncTimer] corrects drift without coupling the two decoders.
+  Player? _audioPlayer;
+  Timer? _audioSyncTimer;
+  bool _dashAudioActive = false;
+
+  /// Set after a DASH stream failed to open in this session. The next resolve
+  /// asks the host for a progressive stream instead so a CDN that rejects
+  /// video-only DASH requests still plays in MP4 rather than dead-ending on
+  /// the retry overlay. Cleared on explicit user actions (quality / episode /
+  /// retry) so those can try DASH again.
+  bool _preferProgressive = false;
 
   final List<StreamSubscription<Object?>> _subs =
       <StreamSubscription<Object?>>[];
@@ -276,7 +288,7 @@ class TvPlaybackController extends ChangeNotifier {
   }) async {
     if (_disposed) return;
     if (bvid == this.bvid && cid == this.cid && isReady) return;
-    await _player.stop();
+    await _stopPlayback();
     if (_disposed) return;
     this.bvid = bvid;
     this.cid = cid;
@@ -285,6 +297,7 @@ class TvPlaybackController extends ChangeNotifier {
     _decoderError = false;
     _completed = false;
     _lastPlaying = false;
+    _preferProgressive = false;
     _setTransport(const TvPlaybackProgress());
     aspectRatio.value = 16 / 9;
     await _runLoad();
@@ -306,16 +319,125 @@ class TvPlaybackController extends ChangeNotifier {
     if (isReady && quality == _quality) return;
     final Duration resumeAt = position;
     _requestedQuality = quality;
-    await _player.stop();
+    await _stopPlayback();
     if (_disposed) return;
     _decoderFallbackTried = false;
     _decoderError = false;
     _completed = false;
     _lastPlaying = false;
+    _preferProgressive = false;
     _setTransport(const TvPlaybackProgress());
     aspectRatio.value = 16 / 9;
     startAt = resumeAt;
     await _runLoad();
+  }
+
+  Future<void> _stopPlayback() async {
+    _audioSyncTimer?.cancel();
+    _audioSyncTimer = null;
+    _dashAudioActive = false;
+    await _player.stop();
+    final Player? audio = _audioPlayer;
+    if (audio != null) await audio.stop();
+  }
+
+  Player _ensureAudioPlayer() {
+    final Player? existing = _audioPlayer;
+    if (existing != null) return existing;
+    final Player created = Player(
+      configuration: const PlayerConfiguration(
+        title: 'PiliTvPlus Audio',
+        logLevel: MPVLogLevel.error,
+      ),
+    );
+    _audioPlayer = created;
+    return created;
+  }
+
+  /// Opens every usable video/audio mirror pair. A DASH pair is successful
+  /// only when both players can resolve it; otherwise the caller can fall back
+  /// to another CDN or to the repository's progressive stream.
+  Future<bool> _openDashSource(TvStreamSource source) async {
+    final Duration? start = startAt > Duration.zero ? startAt : null;
+    for (final String videoUrl in source.candidates) {
+      final bool videoOpened = await _openCandidate(videoUrl, start: start);
+      if (_disposed) return false;
+      if (!videoOpened) {
+        await _player.stop();
+        continue;
+      }
+      final Player audio = _ensureAudioPlayer();
+      for (final String audioUrl in source.audioCandidates) {
+        final bool audioOpened = await _openAudioCandidate(
+          audio,
+          audioUrl,
+          start,
+        );
+        if (_disposed) return false;
+        if (audioOpened) return true;
+        await audio.stop();
+      }
+      await _player.stop();
+    }
+    return false;
+  }
+
+  Future<bool> _openAudioCandidate(
+    Player audio,
+    String url,
+    Duration? start,
+  ) async {
+    final Completer<bool> settled = Completer<bool>();
+    void settle(bool ok) {
+      if (!settled.isCompleted) settled.complete(ok);
+    }
+
+    final List<StreamSubscription<Object?>> watchers =
+        <StreamSubscription<Object?>>[
+          audio.stream.error.listen((String _) => settle(false)),
+          audio.stream.duration.listen((Duration value) {
+            if (value > Duration.zero) settle(true);
+          }),
+        ];
+    try {
+      await audio.open(
+        Media(url, httpHeaders: _headers, start: start),
+        play: false,
+      );
+      return await settled.future.timeout(
+        _candidateTimeout,
+        onTimeout: () => false,
+      );
+    } catch (_) {
+      return false;
+    } finally {
+      for (final StreamSubscription<Object?> sub in watchers) {
+        await sub.cancel();
+      }
+    }
+  }
+
+  /// Keeps the DASH audio follower within 750ms of the video clock. The
+  /// tolerance avoids constant seeks on ordinary network jitter while still
+  /// correcting drift that would become visible lip-sync error.
+  void _startAudioSync() {
+    _audioSyncTimer?.cancel();
+    _audioSyncTimer = null;
+    if (!_dashAudioActive || _audioPlayer == null) return;
+    _audioSyncTimer = Timer.periodic(const Duration(seconds: 1), (Timer _) {
+      final Player? audio = _audioPlayer;
+      if (_disposed || !_dashAudioActive || audio == null || !isReady) return;
+      final Duration master = _player.state.position;
+      final Duration follower = audio.state.position;
+      if ((follower - master).abs() > const Duration(milliseconds: 750)) {
+        unawaited(audio.seek(master));
+      }
+      if (_player.state.playing && !audio.state.playing) {
+        unawaited(audio.play());
+      } else if (!_player.state.playing && audio.state.playing) {
+        unawaited(audio.pause());
+      }
+    });
   }
 
   /// Seeks to [target] after mpv has published a usable duration.
@@ -360,10 +482,13 @@ class TvPlaybackController extends ChangeNotifier {
 
     TvStreamSource source;
     try {
+      // After a DASH open failure in this session, ask for 720P: the host
+      // serves that tier as progressive MP4 (`fnval=0`), which needs only the
+      // video player. `quality` 64 is below every DASH tier.
       source = await resolveStream(
         bvid: bvid,
         cid: cid,
-        quality: _requestedQuality,
+        quality: _preferProgressive ? 64 : _requestedQuality,
       );
     } catch (_) {
       // A resolver that throws (offline, 412, expired cookie) is a failure of
@@ -374,7 +499,7 @@ class TvPlaybackController extends ChangeNotifier {
       return;
     }
     if (stale()) return;
-    if (source.isEmpty) {
+    if (!source.isValid) {
       _fail();
       return;
     }
@@ -384,24 +509,49 @@ class TvPlaybackController extends ChangeNotifier {
     // Pass startAt into Media itself: mpv honours `start` while opening, which
     // is far more reliable than seeking after an open whose duration has not
     // been published yet.
-    for (final String url in source.candidates) {
-      final bool opened = await _openCandidate(
-        url,
-        start: startAt > Duration.zero ? startAt : null,
-      );
-      if (stale()) return;
-      if (!opened) {
+    bool opened = false;
+    if (source.isDash) {
+      opened = await _openDashSource(source);
+    } else {
+      for (final String url in source.candidates) {
+        opened = await _openCandidate(
+          url,
+          start: startAt > Duration.zero ? startAt : null,
+        );
+        if (stale()) return;
+        if (opened) break;
         await _player.stop();
         if (stale()) return;
-        continue;
       }
+    }
+    if (stale()) return;
+    if (!opened) {
+      await _stopPlayback();
+      if (stale()) return;
+      // A DASH pair that cannot open (CDN rejects the video-only request, or
+      // the audio instance fails) must not strand the viewer: fall back once
+      // to the progressive MP4 stream and report the tier it actually serves.
+      if (source.isDash && !_preferProgressive) {
+        _preferProgressive = true;
+        await _runLoad();
+        return;
+      }
+    } else {
       _status = TvPlaybackStatus.ready;
       _completed = false;
       _lastPlaying = false;
+      _dashAudioActive = source.isDash;
       // Report the tier actually served, not the one requested: a refused
       // VIP tier steps down in the repository, and the label must follow.
       _quality = source.quality;
-      await _player.play();
+      if (source.isDash) {
+        await Future.wait<void>(<Future<void>>[
+          _player.play(),
+          _audioPlayer!.play(),
+        ]);
+      } else {
+        await _player.play();
+      }
       if (stale()) return;
       // Media.start already positions mpv at the resume point while opening.
       // Keep a bounded post-open correction for builds that ignore `start` and
@@ -416,6 +566,7 @@ class TvPlaybackController extends ChangeNotifier {
       // 1.0 on part 2. Re-push the user's rate after each successful open.
       await _applySpeed();
       if (stale()) return;
+      _startAudioSync();
       // `playing` is re-read after play() so the first notify carries the real
       // flag instead of the pre-play default.
       _lastPlaying = _player.state.playing;
@@ -502,6 +653,8 @@ class TvPlaybackController extends ChangeNotifier {
   Future<void> _applyRate(double value, {required double rollbackTo}) async {
     try {
       await _player.setRate(value);
+      final Player? audio = _audioPlayer;
+      if (_dashAudioActive && audio != null) await audio.setRate(value);
     } catch (_) {
       // Only roll back if no later press has already advanced past this value.
       if (!_disposed && _speed == value) {
@@ -517,6 +670,8 @@ class TvPlaybackController extends ChangeNotifier {
     if (_speed == 1.0) return;
     try {
       await _player.setRate(_speed);
+      final Player? audio = _audioPlayer;
+      if (_dashAudioActive && audio != null) await audio.setRate(_speed);
     } catch (_) {
       // Keep playing at the default rate rather than failing the stream.
     }
@@ -524,8 +679,10 @@ class TvPlaybackController extends ChangeNotifier {
 
   void togglePlay() {
     if (_status != TvPlaybackStatus.ready) return;
+    final Player? audio = _audioPlayer;
     if (isPlaying) {
       _player.pause();
+      if (_dashAudioActive) audio?.pause();
       return;
     }
     final Duration total = _player.state.duration;
@@ -535,8 +692,10 @@ class TvPlaybackController extends ChangeNotifier {
                 total - const Duration(milliseconds: 500))) {
       _completed = false;
       _player.seek(Duration.zero);
+      if (_dashAudioActive) audio?.seek(Duration.zero);
     }
     _player.play();
+    if (_dashAudioActive) audio?.play();
   }
 
   /// Pauses without toggling, used when the page is covered by another route
@@ -544,6 +703,8 @@ class TvPlaybackController extends ChangeNotifier {
   void pause() {
     if (_status != TvPlaybackStatus.ready) return;
     if (_player.state.playing) _player.pause();
+    final Player? audio = _audioPlayer;
+    if (_dashAudioActive && (audio?.state.playing ?? false)) audio?.pause();
   }
 
   /// Moves [delta] from the current position, clamped to the stream bounds.
@@ -555,15 +716,18 @@ class TvPlaybackController extends ChangeNotifier {
     if (total > Duration.zero && target > total) target = total;
     _completed = false;
     _player.seek(target);
+    final Player? audio = _audioPlayer;
+    if (_dashAudioActive) audio?.seek(target);
   }
 
   /// Drops the current stream and resolves it again.
   Future<void> retry() async {
     _lastPlaying = false;
     _completed = false;
+    _preferProgressive = false;
     _setTransport(const TvPlaybackProgress());
     aspectRatio.value = 16 / 9;
-    await _player.stop();
+    await _stopPlayback();
     if (_disposed) return;
     _status = TvPlaybackStatus.idle;
     _notify();
@@ -731,7 +895,11 @@ class TvPlaybackController extends ChangeNotifier {
     _notify();
     // Only the transition into completion advances a season. `_runLoad` /
     // `retry` / `togglePlay` reset `_completed`, so each part fires once.
-    if (value && !_disposed) onCompleted?.call();
+    if (value && !_disposed) {
+      final Player? audio = _audioPlayer;
+      if (_dashAudioActive && (audio?.state.playing ?? false)) audio?.pause();
+      onCompleted?.call();
+    }
   }
 
   void _onVideoParams(VideoParams params) {
@@ -765,12 +933,19 @@ class TvPlaybackController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _audioSyncTimer?.cancel();
+    _audioSyncTimer = null;
     for (final StreamSubscription<Object?> sub in _subs) {
       unawaited(sub.cancel());
     }
     _subs.clear();
     transport.dispose();
     aspectRatio.dispose();
+    final Player? audio = _audioPlayer;
+    _audioPlayer = null;
+    if (audio != null) {
+      unawaited(audio.stop().whenComplete(audio.dispose));
+    }
     // Releases the decoder, the demuxer cache and the texture.
     unawaited(_player.dispose());
     super.dispose();
@@ -806,6 +981,7 @@ String formatPlaybackSpeed(double speed) {
 /// Only the progressive tiers the player can deliver have a label; an unknown
 /// tier renders as `Auto` rather than a misleading number. Pure for tests.
 String formatPlaybackQuality(int quality) => switch (quality) {
+  80 => '1080P',
   64 => '720P',
   32 => '480P',
   16 => '360P',

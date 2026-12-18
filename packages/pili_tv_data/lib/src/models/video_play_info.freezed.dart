@@ -16,7 +16,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$VideoPlayInfo {
 
- String get url; List<String> get backupUrls; int get quality; int get durationSeconds;
+ String get url; List<String> get backupUrls; int get quality; int get durationSeconds; String get audioUrl; List<String> get audioBackupUrls; bool get isDash;
 /// Create a copy of VideoPlayInfo
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,20 +30,20 @@ $VideoPlayInfoCopyWith<VideoPlayInfo> get copyWith => _$VideoPlayInfoCopyWithImp
 @override
 bool operator ==(Object other) {
   final _this = this as VideoPlayInfo;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is VideoPlayInfo&&(identical(other.url, _this.url) || other.url == _this.url)&&const DeepCollectionEquality().equals(other.backupUrls, _this.backupUrls)&&(identical(other.quality, _this.quality) || other.quality == _this.quality)&&(identical(other.durationSeconds, _this.durationSeconds) || other.durationSeconds == _this.durationSeconds));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is VideoPlayInfo&&(identical(other.url, _this.url) || other.url == _this.url)&&const DeepCollectionEquality().equals(other.backupUrls, _this.backupUrls)&&(identical(other.quality, _this.quality) || other.quality == _this.quality)&&(identical(other.durationSeconds, _this.durationSeconds) || other.durationSeconds == _this.durationSeconds)&&(identical(other.audioUrl, _this.audioUrl) || other.audioUrl == _this.audioUrl)&&const DeepCollectionEquality().equals(other.audioBackupUrls, _this.audioBackupUrls)&&(identical(other.isDash, _this.isDash) || other.isDash == _this.isDash));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as VideoPlayInfo;
-  return Object.hash(runtimeType,_this.url,const DeepCollectionEquality().hash(_this.backupUrls),_this.quality,_this.durationSeconds);
+  return Object.hash(runtimeType,_this.url,const DeepCollectionEquality().hash(_this.backupUrls),_this.quality,_this.durationSeconds,_this.audioUrl,const DeepCollectionEquality().hash(_this.audioBackupUrls),_this.isDash);
 }
 
 @override
 String toString() {
   final _this = this as VideoPlayInfo;
-  return 'VideoPlayInfo(url: ${_this.url}, backupUrls: ${_this.backupUrls}, quality: ${_this.quality}, durationSeconds: ${_this.durationSeconds})';
+  return 'VideoPlayInfo(url: ${_this.url}, backupUrls: ${_this.backupUrls}, quality: ${_this.quality}, durationSeconds: ${_this.durationSeconds}, audioUrl: ${_this.audioUrl}, audioBackupUrls: ${_this.audioBackupUrls}, isDash: ${_this.isDash})';
 }
 
 
@@ -54,7 +54,7 @@ abstract mixin class $VideoPlayInfoCopyWith<$Res>  {
   factory $VideoPlayInfoCopyWith(VideoPlayInfo value, $Res Function(VideoPlayInfo) _then) = _$VideoPlayInfoCopyWithImpl;
 @useResult
 $Res call({
- String url, List<String> backupUrls, int quality, int durationSeconds
+ String url, List<String> backupUrls, int quality, int durationSeconds, String audioUrl, List<String> audioBackupUrls, bool isDash
 });
 
 
@@ -71,13 +71,16 @@ class _$VideoPlayInfoCopyWithImpl<$Res>
 
 /// Create a copy of VideoPlayInfo
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? url = null,Object? backupUrls = null,Object? quality = null,Object? durationSeconds = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? url = null,Object? backupUrls = null,Object? quality = null,Object? durationSeconds = null,Object? audioUrl = null,Object? audioBackupUrls = null,Object? isDash = null,}) {
   return _then(VideoPlayInfo(
 url: null == url ? _self.url : url // ignore: cast_nullable_to_non_nullable
 as String,backupUrls: null == backupUrls ? _self.backupUrls : backupUrls // ignore: cast_nullable_to_non_nullable
 as List<String>,quality: null == quality ? _self.quality : quality // ignore: cast_nullable_to_non_nullable
 as int,durationSeconds: null == durationSeconds ? _self.durationSeconds : durationSeconds // ignore: cast_nullable_to_non_nullable
-as int,
+as int,audioUrl: null == audioUrl ? _self.audioUrl : audioUrl // ignore: cast_nullable_to_non_nullable
+as String,audioBackupUrls: null == audioBackupUrls ? _self.audioBackupUrls : audioBackupUrls // ignore: cast_nullable_to_non_nullable
+as List<String>,isDash: null == isDash ? _self.isDash : isDash // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 
@@ -162,10 +165,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String url,  List<String> backupUrls,  int quality,  int durationSeconds)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String url,  List<String> backupUrls,  int quality,  int durationSeconds,  String audioUrl,  List<String> audioBackupUrls,  bool isDash)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _VideoPlayInfo() when $default != null:
-return $default(_that.url,_that.backupUrls,_that.quality,_that.durationSeconds);case _:
+return $default(_that.url,_that.backupUrls,_that.quality,_that.durationSeconds,_that.audioUrl,_that.audioBackupUrls,_that.isDash);case _:
   return orElse();
 
 }
@@ -183,10 +186,10 @@ return $default(_that.url,_that.backupUrls,_that.quality,_that.durationSeconds);
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String url,  List<String> backupUrls,  int quality,  int durationSeconds)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String url,  List<String> backupUrls,  int quality,  int durationSeconds,  String audioUrl,  List<String> audioBackupUrls,  bool isDash)  $default,) {final _that = this;
 switch (_that) {
 case _VideoPlayInfo():
-return $default(_that.url,_that.backupUrls,_that.quality,_that.durationSeconds);case _:
+return $default(_that.url,_that.backupUrls,_that.quality,_that.durationSeconds,_that.audioUrl,_that.audioBackupUrls,_that.isDash);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -203,10 +206,10 @@ return $default(_that.url,_that.backupUrls,_that.quality,_that.durationSeconds);
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String url,  List<String> backupUrls,  int quality,  int durationSeconds)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String url,  List<String> backupUrls,  int quality,  int durationSeconds,  String audioUrl,  List<String> audioBackupUrls,  bool isDash)?  $default,) {final _that = this;
 switch (_that) {
 case _VideoPlayInfo() when $default != null:
-return $default(_that.url,_that.backupUrls,_that.quality,_that.durationSeconds);case _:
+return $default(_that.url,_that.backupUrls,_that.quality,_that.durationSeconds,_that.audioUrl,_that.audioBackupUrls,_that.isDash);case _:
   return null;
 
 }
@@ -218,7 +221,7 @@ return $default(_that.url,_that.backupUrls,_that.quality,_that.durationSeconds);
 @JsonSerializable()
 
 class _VideoPlayInfo implements VideoPlayInfo {
-  const _VideoPlayInfo({required this.url,  List<String> backupUrls = const <String>[], this.quality = 0, this.durationSeconds = 0}): _backupUrls = backupUrls;
+  const _VideoPlayInfo({required this.url,  List<String> backupUrls = const <String>[], this.quality = 0, this.durationSeconds = 0, this.audioUrl = '',  List<String> audioBackupUrls = const <String>[], this.isDash = false}): _backupUrls = backupUrls,_audioBackupUrls = audioBackupUrls;
   factory _VideoPlayInfo.fromJson(Map<String, dynamic> json) => _$VideoPlayInfoFromJson(json);
 
 @override final  String url;
@@ -231,6 +234,15 @@ class _VideoPlayInfo implements VideoPlayInfo {
 
 @override@JsonKey() final  int quality;
 @override@JsonKey() final  int durationSeconds;
+@override@JsonKey() final  String audioUrl;
+ final  List<String> _audioBackupUrls;
+@override@JsonKey() List<String> get audioBackupUrls {
+  if (_audioBackupUrls is EqualUnmodifiableListView) return _audioBackupUrls;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_audioBackupUrls);
+}
+
+@override@JsonKey() final  bool isDash;
 
 /// Create a copy of VideoPlayInfo
 /// with the given fields replaced by the non-null parameter values.
@@ -245,18 +257,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _VideoPlayInfo&&(identical(other.url, url) || other.url == url)&&const DeepCollectionEquality().equals(other.backupUrls, _backupUrls)&&(identical(other.quality, quality) || other.quality == quality)&&(identical(other.durationSeconds, durationSeconds) || other.durationSeconds == durationSeconds));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _VideoPlayInfo&&(identical(other.url, url) || other.url == url)&&const DeepCollectionEquality().equals(other.backupUrls, _backupUrls)&&(identical(other.quality, quality) || other.quality == quality)&&(identical(other.durationSeconds, durationSeconds) || other.durationSeconds == durationSeconds)&&(identical(other.audioUrl, audioUrl) || other.audioUrl == audioUrl)&&const DeepCollectionEquality().equals(other.audioBackupUrls, _audioBackupUrls)&&(identical(other.isDash, isDash) || other.isDash == isDash));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,url,const DeepCollectionEquality().hash(_backupUrls),quality,durationSeconds);
+    return Object.hash(runtimeType,url,const DeepCollectionEquality().hash(_backupUrls),quality,durationSeconds,audioUrl,const DeepCollectionEquality().hash(_audioBackupUrls),isDash);
 }
 
 @override
 String toString() {
-    return 'VideoPlayInfo(url: $url, backupUrls: $backupUrls, quality: $quality, durationSeconds: $durationSeconds)';
+    return 'VideoPlayInfo(url: $url, backupUrls: $backupUrls, quality: $quality, durationSeconds: $durationSeconds, audioUrl: $audioUrl, audioBackupUrls: $audioBackupUrls, isDash: $isDash)';
 }
 
 
@@ -267,7 +279,7 @@ abstract mixin class _$VideoPlayInfoCopyWith<$Res> implements $VideoPlayInfoCopy
   factory _$VideoPlayInfoCopyWith(_VideoPlayInfo value, $Res Function(_VideoPlayInfo) _then) = __$VideoPlayInfoCopyWithImpl;
 @override @useResult
 $Res call({
- String url, List<String> backupUrls, int quality, int durationSeconds
+ String url, List<String> backupUrls, int quality, int durationSeconds, String audioUrl, List<String> audioBackupUrls, bool isDash
 });
 
 
@@ -284,13 +296,16 @@ class __$VideoPlayInfoCopyWithImpl<$Res>
 
 /// Create a copy of VideoPlayInfo
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? url = null,Object? backupUrls = null,Object? quality = null,Object? durationSeconds = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? url = null,Object? backupUrls = null,Object? quality = null,Object? durationSeconds = null,Object? audioUrl = null,Object? audioBackupUrls = null,Object? isDash = null,}) {
   return _then(_VideoPlayInfo(
 url: null == url ? _self.url : url // ignore: cast_nullable_to_non_nullable
 as String,backupUrls: null == backupUrls ? _self._backupUrls : backupUrls // ignore: cast_nullable_to_non_nullable
 as List<String>,quality: null == quality ? _self.quality : quality // ignore: cast_nullable_to_non_nullable
 as int,durationSeconds: null == durationSeconds ? _self.durationSeconds : durationSeconds // ignore: cast_nullable_to_non_nullable
-as int,
+as int,audioUrl: null == audioUrl ? _self.audioUrl : audioUrl // ignore: cast_nullable_to_non_nullable
+as String,audioBackupUrls: null == audioBackupUrls ? _self._audioBackupUrls : audioBackupUrls // ignore: cast_nullable_to_non_nullable
+as List<String>,isDash: null == isDash ? _self.isDash : isDash // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 
