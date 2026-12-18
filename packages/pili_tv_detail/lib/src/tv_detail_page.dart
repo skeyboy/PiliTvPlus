@@ -101,8 +101,8 @@ class TvDetailHostScope extends InheritedWidget {
 ///   competes with the picture on this side.
 /// * The right column starts with a focus-selectable tab rail and switches
 ///   between comments and related videos through a nested `AutoTabsRouter`.
-///   Picking a related video pushes a new detail route; same-uploader videos
-///   live on the episodes section.
+///   Picking a related video swaps this page's data in place; same-uploader
+///   videos live on the episodes section.
 @RoutePage()
 class TvDetailPage extends ConsumerStatefulWidget {
   const TvDetailPage({super.key, @PathParam() required this.bvid});
@@ -1666,12 +1666,12 @@ class _TvDetailPageState extends ConsumerState<TvDetailPage>
   }
 
   void _openRelated(VideoCardModel video) {
-    // The current page stays alive below the new route, so its audio has to be
-    // stopped explicitly instead of relying on disposal.
-    _playback?.pause();
-    // Detail is a root route; pushing on this section's nested stack would
-    // look for TvDetailRoute among the section pages and fail.
-    context.router.root.push(TvDetailRoute(bvid: video.id));
+    // Same-page data switch: change the detail bvid instead of pushing another
+    // TvDetailRoute. The route stack stays flat, and Back walks the videos
+    // played here via [_history] before leaving the detail page entirely.
+    // [_switchTo] also parks the current position and pauses the player until
+    // the new detail payload has loaded.
+    _switchTo(video.id);
   }
 
   Widget _buildRetry({VoidCallback? onRetry}) => TvFocusable(
