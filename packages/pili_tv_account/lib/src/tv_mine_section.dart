@@ -58,8 +58,13 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
   /// Index of the settings entry inside [_destinations].
   static const int _settingsIndex = 4;
 
-  /// Fixed width of the left destination rail.
-  static const double _railWidth = 300;
+  /// Left rail / right pane split, in twentieths of the content width.
+  ///
+  /// A proportional split keeps the card-style rail visually in step with the
+  /// preview pane instead of pinning it to a pixel width that only looked
+  /// right on one TV panel.
+  static const int _railFlex = 1;
+  static const int _previewFlex = 4;
 
   static const double _avatarSize = 56;
 
@@ -251,12 +256,15 @@ class _TvMineSectionState extends ConsumerState<TvMineSection> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
-                        SizedBox(
-                          width: _railWidth,
+                        Expanded(
+                          flex: _railFlex,
                           child: _buildEntries(session),
                         ),
                         const SizedBox(width: TvSpacing.md),
-                        Expanded(child: _buildPreview(destinations)),
+                        Expanded(
+                          flex: _previewFlex,
+                          child: _buildPreview(destinations),
+                        ),
                       ],
                     ),
                   ),
