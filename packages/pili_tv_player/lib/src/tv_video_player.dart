@@ -180,9 +180,9 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     debugLabel: 'TvVideoPlayer-controls',
   );
 
-  /// Episode entry above the timeline. It is the preferred landing spot when
-  /// controls appear because switching parts is the most common fullscreen TV
-  /// action after seeking.
+  /// Episode entry in the bottom action row, beside the quality control. It
+  /// is the preferred landing spot when controls appear because switching
+  /// parts is the most common fullscreen TV action after seeking.
   final FocusNode _episodeControlNode = FocusNode(
     debugLabel: 'TvVideoPlayer-episodes',
   );
@@ -333,8 +333,8 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
       }
       // The remote is on a bottom-row action: hiding the bar would lose the
       // user's place and focus ring. The episode entry is different — controls
-      // now focus it automatically on every reveal, so it must still yield to
-      // the idle timeout or the bar would never disappear on its own.
+      // focus it automatically on every reveal, so it must still yield to the
+      // idle timeout or the bar would never disappear on its own.
       if (_controlsGroupNode.hasFocus && !_episodeControlNode.hasFocus) {
         _startIdle();
         return;
@@ -376,25 +376,9 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
     target.requestFocus();
   }
 
-  /// Bottom action row, independent of the season-aware [_focusRowControl].
-  ///
-  /// Used by an explicit Down from the episode entry, which must land on a
-  /// button even though the season-aware helper would keep it on that entry.
-  void _focusBottomRow() {
-    if (_firstControlNode.context == null) return;
-    _firstControlNode.requestFocus();
-  }
-
-  /// Up from the bottom action row: the episode entry when there is one,
-  /// otherwise the picture (there is nothing else above the actions).
-  void _focusAboveBottomRow() {
-    if (widget.onToggleEpisodes != null &&
-        _episodeControlNode.context != null) {
-      _episodeControlNode.requestFocus();
-      return;
-    }
-    _focusSurface();
-  }
+  /// Up from any bottom-row action: there is no focusable dock above the row
+  /// any more (the episode entry moved into it), so the picture is next.
+  void _focusAboveBottomRow() => _focusSurface();
 
   /// Hands the remote back to the picture from a control or the button.
   void _focusSurface() {
@@ -844,43 +828,19 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                if ((title != null && title.isNotEmpty) || hasEpisodes)
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: title != null && title.isNotEmpty
-                            ? Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: TvPalette.onBackground.withValues(
-                                    alpha: 0.78,
-                                  ),
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                      if (hasEpisodes) ...<Widget>[
-                        const SizedBox(width: TvSpacing.sm),
-                        _ControlButton(
-                          icon: Icons.playlist_play_rounded,
-                          semanticLabel: labels.episodes,
-                          focusNode: _episodeControlNode,
-                          onMoveUp: _focusSurface,
-                          onMoveDown: _focusBottomRow,
-                          onActivate: () {
-                            _wake();
-                            widget.onToggleEpisodes!.call();
-                          },
-                        ),
-                      ],
-                    ],
+                if (title != null && title.isNotEmpty) ...<Widget>[
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: TvPalette.onBackground.withValues(alpha: 0.78),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                if ((title != null && title.isNotEmpty) || hasEpisodes)
                   const SizedBox(height: TvSpacing.xs),
+                ],
                 // Only the timeline listens to position ticks; the video
                 // surface and action row do not rebuild for them.
                 ValueListenableBuilder<TvPlaybackProgress>(
@@ -954,6 +914,18 @@ class _TvVideoPlayerState extends State<TvVideoPlayer> {
                                   widget.onToggleQuality!.call();
                                 },
                               ),
+                            if (hasEpisodes)
+                              _ControlButton(
+                                icon: Icons.playlist_play_rounded,
+                                semanticLabel: labels.episodes,
+                                focusNode: _episodeControlNode,
+                                onMoveUp: _focusAboveBottomRow,
+                                onMoveDown: _focusSurface,
+                                onActivate: () {
+                                  _wake();
+                                  widget.onToggleEpisodes!.call();
+                                },
+                              ),
                             if (onToggleFullscreen != null)
                               _ControlButton(
                                 icon: fullscreen
@@ -1018,14 +990,15 @@ class _ControlButton extends StatefulWidget {
   final IconData? icon;
   final String? label;
 
-  /// Supplied for the episode entry and the first bottom-row action, so the
-  /// surface can land the remote without leaning on geometric traversal.
+  /// Supplied for the episode entry, the first bottom-row action and the
+  /// quality control, so the surface can land the remote without leaning on
+  /// geometric traversal.
   final FocusNode? focusNode;
 
   /// Explicit vertical exits. Geometric traversal across the dock is
   /// unreliable (the controls sit in a Stack above the video surface), so the
-  /// vertical loop between picture, episode entry and action row is wired by
-  /// node. Left/right stay untouched: they are the seek gesture.
+  /// vertical loop between picture and action row is wired by node.
+  /// Left/right stay untouched: they are the seek gesture.
   final VoidCallback? onMoveUp;
   final VoidCallback? onMoveDown;
 
