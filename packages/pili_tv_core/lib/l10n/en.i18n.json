@@ -3,7 +3,7 @@
   "nav": {
     "home": "Home",
     "categories": "Categories",
-    "dynamic": "Following",
+    "dynamic": "Dynamic",
     "profile": "Profile",
     "settings": "Settings"
   },
@@ -54,7 +54,7 @@
     "guest": "Not signed in",
     "login": "Sign in",
     "loginHint": "Sign in to sync favourites, history and following",
-    "dynamic": "Following",
+    "dynamic": "Dynamic",
     "dynamicHint": "Latest uploads from creators you follow",
     "settings": "Settings",
     "settingsHint": "Playback, picture and network preferences"

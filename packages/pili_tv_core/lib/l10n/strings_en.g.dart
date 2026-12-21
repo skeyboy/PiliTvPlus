@@ -69,8 +69,8 @@ class Translations$nav$en {
 	/// en: 'Categories'
 	String get categories => 'Categories';
 
-	/// en: 'Following'
-	String get dynamic => 'Following';
+	/// en: 'Dynamic'
+	String get dynamic => 'Dynamic';
 
 	/// en: 'Profile'
 	String get profile => 'Profile';
@@ -204,8 +204,8 @@ class Translations$mine$en {
 	/// en: 'Sign in to sync favourites, history and following'
 	String get loginHint => 'Sign in to sync favourites, history and following';
 
-	/// en: 'Following'
-	String get dynamic => 'Following';
+	/// en: 'Dynamic'
+	String get dynamic => 'Dynamic';
 
 	/// en: 'Latest uploads from creators you follow'
 	String get dynamicHint => 'Latest uploads from creators you follow';
@@ -327,7 +327,7 @@ extension on Translations {
 			'appName' => 'Pili TV',
 			'nav.home' => 'Home',
 			'nav.categories' => 'Categories',
-			'nav.dynamic' => 'Following',
+			'nav.dynamic' => 'Dynamic',
 			'nav.profile' => 'Profile',
 			'nav.settings' => 'Settings',
 			'categories.bangumi' => 'Anime series',
@@ -366,7 +366,7 @@ extension on Translations {
 			'mine.guest' => 'Not signed in',
 			'mine.login' => 'Sign in',
 			'mine.loginHint' => 'Sign in to sync favourites, history and following',
-			'mine.dynamic' => 'Following',
+			'mine.dynamic' => 'Dynamic',
 			'mine.dynamicHint' => 'Latest uploads from creators you follow',
 			'mine.settings' => 'Settings',
 			'mine.settingsHint' => 'Playback, picture and network preferences',
