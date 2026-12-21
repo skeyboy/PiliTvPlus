@@ -8,14 +8,11 @@ import 'pane_boundary.dart';
 
 /// A focus grid whose stable IDs are item indices.
 ///
-/// A row is a closed band: right moves inside the row only, and a miss on its
-/// last column leaves the pane through [onExitRight] (which falls back to the
-/// enclosing [TvPaneBoundary]) instead of wrapping into the next row. That is
-/// what makes "right, right, right, right again" land back on the sidebar
-/// rather than teleporting the remote to a different row. Symmetrically, a
-/// left miss on the first column of any row leaves through [onExitLeft] (also
-/// falling back to [TvPaneBoundary]), so the sidebar is reachable from every
-/// row, not just the first cell.
+/// Right walks the row and then wraps to the first cell of the next row; only
+/// the very last item hands focus out through [onExitRight] (which falls back
+/// to the enclosing [TvPaneBoundary]). Left is the symmetric edge from every
+/// row: a miss on the first column leaves through [onExitLeft] (also falling
+/// back to [TvPaneBoundary]), so the sidebar is reachable from any row.
 ///
 /// Before focusing an off-screen cell the grid scrolls it into view and waits
 /// for the frame, so a requested focus is never invisible. Index-keyed nodes
@@ -73,8 +70,8 @@ class TvGrid<T> extends StatefulWidget {
   /// not have to wire it: on the shell that is the sidebar.
   final VoidCallback? onExitLeft;
 
-  /// Hands focus out of the pane when pressing right on the last column (or on
-  /// the last item of a partially filled row).
+  /// Hands focus out of the pane when pressing right on the very last item.
+  /// Earlier row ends wrap to the next row instead.
   ///
   /// Defaults to the enclosing [TvPaneBoundary]'s right edge, so a page does
   /// not have to wire it: on the shell that is the sidebar.
@@ -263,12 +260,10 @@ class _TvGridState<T> extends State<TvGrid<T>> {
                 }
                 next = index - 1;
               } else if (key == LogicalKeyboardKey.arrowRight) {
-                // A row is a closed band. Crossing into the next row on a
-                // right press means the remote can never reach the sidebar
-                // from the grid, which is the one direction a TV user expects
-                // to work from the edge of the screen.
-                final bool lastColumn = (index + 1) % columns == 0;
-                if (lastColumn || index + 1 >= widget.items.length) {
+                // Row end is not a pane edge: keep walking into the next row's
+                // first cell. Only the last item of the whole grid leaves the
+                // pane (back to the sidebar on the shell).
+                if (index + 1 >= widget.items.length) {
                   _cancelMoves();
                   _exitRight(context);
                   return KeyEventResult.handled;

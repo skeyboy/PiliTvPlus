@@ -64,13 +64,18 @@ class _PiliTvAppState extends State<PiliTvApp> {
 
   /// Root Back is handled once at the app boundary: pages keep their own
   /// TvBackScope for nested UI, and only an unhandled Back reaches here.
+  ///
+  /// The dispatcher lives above MaterialApp, so its own context has no
+  /// MaterialLocalizations or Navigator. Dialogs must be opened through the
+  /// router's navigator context instead.
   bool _exitDialogOpen = false;
 
   Future<void> _confirmExit() async {
-    if (_exitDialogOpen || !mounted) return;
+    final BuildContext? dialogContext = _router.navigatorKey.currentContext;
+    if (_exitDialogOpen || !mounted || dialogContext == null) return;
     _exitDialogOpen = true;
     try {
-      if (await showExitConfirmation(context) && mounted) {
+      if (await showExitConfirmation(dialogContext) && mounted) {
         await SystemNavigator.pop();
       }
     } finally {

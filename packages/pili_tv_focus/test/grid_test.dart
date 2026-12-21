@@ -76,7 +76,7 @@ void main() {
       expect(focused.last, 1);
     });
 
-    testWidgets('right on the last column hands the remote out of the pane', (
+    testWidgets('right on the last column wraps to the next row', (
       WidgetTester tester,
     ) async {
       int exits = 0;
@@ -97,10 +97,19 @@ void main() {
       await _press(tester, LogicalKeyboardKey.arrowRight);
       expect(focused.last, 3);
 
-      // A row is a closed band: index 4 is *not* where right goes.
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      expect(exits, 0);
+      expect(focused.last, 4, reason: 'row end wraps to the next row');
+
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      expect(focused.last, 7);
+
+      // Only the very last item leaves the pane.
       await _press(tester, LogicalKeyboardKey.arrowRight);
       expect(exits, 1);
-      expect(focused.last, 3, reason: 'the exit is a hand-off, not a move');
+      expect(focused.last, 7);
     });
 
     testWidgets('right in a partially filled last row also exits', (
