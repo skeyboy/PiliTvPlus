@@ -100,6 +100,14 @@ class TvShellState extends State<TvShell> {
   /// `ModalRoute.of` is an inherited lookup.
   ModalRoute<Object?>? _hostRoute;
 
+  /// The content node the remote was on when it last left for the sidebar.
+  ///
+  /// Right from the rail normally enters the first focusable (the tab strip),
+  /// but after a grid-to-rail hop the viewer expects to land back on the very
+  /// card they left. Restored once, then cleared; a destination change drops
+  /// it so a stale cell from the previous section is never revived.
+  FocusNode? _lastContentFocus;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -162,6 +170,9 @@ class TvShellState extends State<TvShell> {
   void didUpdateWidget(TvShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.sections.length != widget.sections.length) _syncNodes();
+    if (oldWidget.selectedIndex != widget.selectedIndex) {
+      _lastContentFocus = null;
+    }
   }
 
   @override
@@ -189,6 +200,13 @@ class TvShellState extends State<TvShell> {
   /// Moves the remote onto the rail, optionally onto a specific destination.
   void focusSidebar([int? index]) {
     if (!mounted) return;
+    final FocusNode? leaving = FocusManager.instance.primaryFocus;
+    if (leaving != null &&
+        _isInScope(_contentScope, leaving) &&
+        leaving.canRequestFocus &&
+        !leaving.skipTraversal) {
+      _lastContentFocus = leaving;
+    }
     final int target = index ?? widget.selectedIndex;
     final FocusNode? node = (target >= 0 && target < _navNodes.length)
         ? _navNodes[target]
@@ -218,6 +236,7 @@ class TvShellState extends State<TvShell> {
   /// exactly the state the remote is pressed in.
   void focusContentPane() {
     if (!mounted) return;
+    if (_restoreLastContentFocus()) return;
     if (_focusFirstInContent()) return;
     WidgetsBinding.instance.ensureVisualUpdate();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -235,6 +254,20 @@ class TvShellState extends State<TvShell> {
       }
       _navNodes[index].requestFocus();
     });
+  }
+
+  /// Puts the remote back on the grid cell / card it left for the rail.
+  ///
+  /// The node can be gone after a route or data swap, so this is only ever a
+  /// best-effort restore; callers fall through to the first node when it is.
+  bool _restoreLastContentFocus() {
+    final FocusNode? node = _lastContentFocus;
+    _lastContentFocus = null;
+    if (node == null || node.context == null) return false;
+    if (!_isInScope(_contentScope, node)) return false;
+    if (!node.canRequestFocus || node.skipTraversal) return false;
+    node.requestFocus();
+    return true;
   }
 
   /// Focuses the first remote-reachable node of the content pane.
