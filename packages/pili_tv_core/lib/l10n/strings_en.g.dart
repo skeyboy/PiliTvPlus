@@ -174,6 +174,9 @@ class Translations$common$en {
 	/// en: 'Are you sure you want to quit Pili TV?'
 	String get exitConfirmMessage => 'Are you sure you want to quit Pili TV?';
 
+	/// en: 'Press Back again to exit'
+	String get exitBackHint => 'Press Back again to exit';
+
 	/// en: 'Exit'
 	String get exit => 'Exit';
 
@@ -368,6 +371,7 @@ extension on Translations {
 			'common.end' => 'You\'re all caught up',
 			'common.exitConfirmTitle' => 'Exit app?',
 			'common.exitConfirmMessage' => 'Are you sure you want to quit Pili TV?',
+			'common.exitBackHint' => 'Press Back again to exit',
 			'common.exit' => 'Exit',
 			'common.cancel' => 'Cancel',
 			'home.title' => 'Recommended for you',

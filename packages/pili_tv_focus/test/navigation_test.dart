@@ -199,13 +199,15 @@ void main() {
       expect(backs, 1);
     });
 
-    testWidgets('root back asks the host to confirm exit', (
+    testWidgets('root back is swallowed until pressed twice in the window', (
       WidgetTester tester,
     ) async {
       int exits = 0;
+      int hints = 0;
       await tester.pumpWidget(
         TvBackDispatcher(
           onExitRequest: () => exits++,
+          onFirstBack: () => hints++,
           child: _host(
             TvFocusable(
               child: const SizedBox(
@@ -220,7 +222,197 @@ void main() {
       await tester.pumpAndSettle();
 
       await _press(tester, LogicalKeyboardKey.escape);
+      expect(exits, 0, reason: 'one stray Back must not open the exit dialog');
+      expect(hints, 1);
+
+      await _press(tester, LogicalKeyboardKey.escape);
       expect(exits, 1);
+      expect(hints, 1);
+    });
+
+    testWidgets('one physical Back is not counted twice on Android', (
+      WidgetTester tester,
+    ) async {
+      int exits = 0;
+      int hints = 0;
+      await tester.pumpWidget(
+        TvBackDispatcher(
+          onExitRequest: () => exits++,
+          onFirstBack: () => hints++,
+          child: _host(
+            TvFocusable(
+              child: const SizedBox(
+                width: 200,
+                height: 80,
+                child: Text('root'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _press(tester, LogicalKeyboardKey.escape);
+      // Android reports the same press again as a system pop route.
+      await WidgetsBinding.instance.handlePopRoute();
+      expect(hints, 1);
+      expect(
+        exits,
+        0,
+        reason: 'the system fallback duplicates the key event, not a new press',
+      );
+    });
+
+    testWidgets('back presses outside the window do not exit', (
+      WidgetTester tester,
+    ) async {
+      int exits = 0;
+      int hints = 0;
+      await tester.pumpWidget(
+        TvBackDispatcher(
+          onExitRequest: () => exits++,
+          onFirstBack: () => hints++,
+          doubleBackWindow: Duration.zero,
+          child: _host(
+            TvFocusable(
+              child: const SizedBox(
+                width: 200,
+                height: 80,
+                child: Text('root'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _press(tester, LogicalKeyboardKey.escape);
+      await _press(tester, LogicalKeyboardKey.escape);
+      expect(hints, 2);
+      expect(exits, 0);
+    });
+
+    testWidgets('a scoped Back counts as the first of the two presses', (
+      WidgetTester tester,
+    ) async {
+      int exits = 0;
+      int scoped = 0;
+      bool consumedOnce = false;
+      // Mirrors the home feed: the first Back takes focus back to the tab rail
+      // and is consumed; the next one reaches the root.
+      await tester.pumpWidget(
+        TvBackDispatcher(
+          onExitRequest: () => exits++,
+          child: MaterialApp(
+            home: TvEnvironment(
+              child: TvBackScope(
+                onBack: () {
+                  if (consumedOnce) return false;
+                  consumedOnce = true;
+                  scoped++;
+                  return true;
+                },
+                child: Scaffold(
+                  body: Center(
+                    child: TvNavigation(
+                      child: TvFocusable(
+                        child: const SizedBox(
+                          width: 200,
+                          height: 80,
+                          child: Text('feed'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _press(tester, LogicalKeyboardKey.escape);
+      expect(scoped, 1);
+      expect(exits, 0);
+
+      await _press(tester, LogicalKeyboardKey.escape);
+      expect(exits, 1, reason: 'the scoped Back is step one of the double');
+    });
+
+    testWidgets('a page pop breaks the double-Back sequence', (
+      WidgetTester tester,
+    ) async {
+      int exits = 0;
+      int hints = 0;
+      await tester.pumpWidget(
+        TvBackDispatcher(
+          onExitRequest: () => exits++,
+          onFirstBack: () => hints++,
+          child: MaterialApp(
+            home: Builder(
+              builder: (BuildContext context) => Scaffold(
+                body: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      ElevatedButton(
+                        onPressed: () => TvBackDispatcher.dispatch(context),
+                        child: const Text('back'),
+                      ),
+                      ElevatedButton(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => Scaffold(
+                              body: Center(
+                                child: Builder(
+                                  builder: (BuildContext pushedContext) =>
+                                      ElevatedButton(
+                                        onPressed: () =>
+                                            TvBackDispatcher.dispatch(
+                                              pushedContext,
+                                            ),
+                                        child: const Text('back on pushed'),
+                                      ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        child: const Text('push'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('back'));
+      await tester.pumpAndSettle();
+      expect(hints, 1);
+      expect(exits, 0);
+
+      await tester.tap(find.text('push'));
+      await tester.pumpAndSettle();
+      expect(find.text('back on pushed'), findsOneWidget);
+
+      await tester.tap(find.text('back on pushed'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('back on pushed'),
+        findsNothing,
+        reason: 'page pop, not exit',
+      );
+      expect(exits, 0);
+
+      await tester.tap(find.text('back'));
+      await tester.pumpAndSettle();
+      expect(hints, 2, reason: 'the previous Back was navigation');
+      expect(exits, 0);
     });
   });
 }

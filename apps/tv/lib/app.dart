@@ -83,10 +83,29 @@ class _PiliTvAppState extends State<PiliTvApp> {
     }
   }
 
+  /// First root Back is swallowed by the dispatcher; tell the viewer why the
+  /// second one will open the confirmation.
+  void _hintExitByBack() {
+    final BuildContext? context = _router.navigatorKey.currentContext;
+    if (!mounted || context == null) return;
+    final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(
+      context,
+    );
+    if (messenger == null) return;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(Translations.of(context).common.exitBackHint),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return TvBackDispatcher(
       onExitRequest: _confirmExit,
+      onFirstBack: _hintExitByBack,
       child: TvEnvironment(
         child: MaterialApp.router(
           title: 'PiliTvPlus',

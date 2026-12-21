@@ -106,6 +106,7 @@ class _Translations$common$zh_CN extends Translations$common$en {
 	@override String get end => '已经到底了';
 	@override String get exitConfirmTitle => '退出应用？';
 	@override String get exitConfirmMessage => '确定要退出哔哩 TV 吗？';
+	@override String get exitBackHint => '再按一次返回键退出应用';
 	@override String get exit => '退出';
 	@override String get cancel => '取消';
 }
@@ -242,6 +243,7 @@ extension on TranslationsZhCn {
 			'common.end' => '已经到底了',
 			'common.exitConfirmTitle' => '退出应用？',
 			'common.exitConfirmMessage' => '确定要退出哔哩 TV 吗？',
+			'common.exitBackHint' => '再按一次返回键退出应用',
 			'common.exit' => '退出',
 			'common.cancel' => '取消',
 			'home.title' => '为你推荐',

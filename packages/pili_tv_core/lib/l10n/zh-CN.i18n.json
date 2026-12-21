@@ -36,6 +36,7 @@
     "end": "已经到底了",
     "exitConfirmTitle": "退出应用？",
     "exitConfirmMessage": "确定要退出哔哩 TV 吗？",
+    "exitBackHint": "再按一次返回键退出应用",
     "exit": "退出",
     "cancel": "取消"
   },

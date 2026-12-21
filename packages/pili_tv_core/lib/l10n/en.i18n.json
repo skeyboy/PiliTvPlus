@@ -36,6 +36,7 @@
     "end": "You're all caught up",
     "exitConfirmTitle": "Exit app?",
     "exitConfirmMessage": "Are you sure you want to quit Pili TV?",
+    "exitBackHint": "Press Back again to exit",
     "exit": "Exit",
     "cancel": "Cancel"
   },
