@@ -33,7 +33,11 @@
     "error": "Something went wrong",
     "retry": "Retry",
     "more": "See all",
-    "end": "You're all caught up"
+    "end": "You're all caught up",
+    "exitConfirmTitle": "Exit app?",
+    "exitConfirmMessage": "Are you sure you want to quit Pili TV?",
+    "exit": "Exit",
+    "cancel": "Cancel"
   },
   "home": {
     "title": "Recommended for you",

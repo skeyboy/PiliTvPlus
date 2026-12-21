@@ -8,9 +8,18 @@ import 'back_scope.dart';
 /// the framework's root-route fallback. A focused [TvBackScope] gets first
 /// refusal; otherwise the nearest poppable Navigator is asked to `maybePop`.
 class TvBackDispatcher extends StatefulWidget {
-  const TvBackDispatcher({required this.child, super.key});
+  const TvBackDispatcher({required this.child, this.onExitRequest, super.key});
 
   final Widget child;
+
+  /// Called when Back reaches the root: no [TvBackScope] consumed it and no
+  /// Navigator can be popped. The host decides whether to confirm and exit;
+  /// leaving this null preserves the old behaviour of swallowing root Back.
+  ///
+  /// Deliberately a [VoidCallback] rather than a `Future`: an exit confirmation
+  /// stays open until the viewer answers, and awaiting it would keep [back]
+  /// inside its `_handling` guard so Back could not dismiss the dialog.
+  final VoidCallback? onExitRequest;
 
   /// Dispatch a Back event coming from a key handler.
   static Future<void>? dispatch(BuildContext context) =>
@@ -74,11 +83,13 @@ class _TvBackDispatcherState extends State<TvBackDispatcher>
       final scopeContext = focusContext ?? root;
       if (TvBackScope.consume(scopeContext)) return;
 
-      final target = _poppableNavigatorFrom(scopeContext) ??
-          _poppableNavigatorBelow(root);
+      final target =
+          _poppableNavigatorFrom(scopeContext) ?? _poppableNavigatorBelow(root);
       if (target != null) {
         await target.maybePop();
+        return;
       }
+      widget.onExitRequest?.call();
     } catch (error, stack) {
       FlutterError.reportError(
         FlutterErrorDetails(

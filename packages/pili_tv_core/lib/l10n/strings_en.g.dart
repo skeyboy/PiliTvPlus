@@ -167,6 +167,18 @@ class Translations$common$en {
 
 	/// en: 'You're all caught up'
 	String get end => 'You\'re all caught up';
+
+	/// en: 'Exit app?'
+	String get exitConfirmTitle => 'Exit app?';
+
+	/// en: 'Are you sure you want to quit Pili TV?'
+	String get exitConfirmMessage => 'Are you sure you want to quit Pili TV?';
+
+	/// en: 'Exit'
+	String get exit => 'Exit';
+
+	/// en: 'Cancel'
+	String get cancel => 'Cancel';
 }
 
 // Path: home
@@ -354,6 +366,10 @@ extension on Translations {
 			'common.retry' => 'Retry',
 			'common.more' => 'See all',
 			'common.end' => 'You\'re all caught up',
+			'common.exitConfirmTitle' => 'Exit app?',
+			'common.exitConfirmMessage' => 'Are you sure you want to quit Pili TV?',
+			'common.exit' => 'Exit',
+			'common.cancel' => 'Cancel',
 			'home.title' => 'Recommended for you',
 			'home.sections.recommend' => 'For You',
 			'home.sections.popular' => 'Popular',

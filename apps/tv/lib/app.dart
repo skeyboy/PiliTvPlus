@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pili_tv_account/pili_tv_account.dart';
@@ -61,9 +62,26 @@ class PiliTvApp extends StatefulWidget {
 class _PiliTvAppState extends State<PiliTvApp> {
   final AppRouter _router = AppRouter();
 
+  /// Root Back is handled once at the app boundary: pages keep their own
+  /// TvBackScope for nested UI, and only an unhandled Back reaches here.
+  bool _exitDialogOpen = false;
+
+  Future<void> _confirmExit() async {
+    if (_exitDialogOpen || !mounted) return;
+    _exitDialogOpen = true;
+    try {
+      if (await showExitConfirmation(context) && mounted) {
+        await SystemNavigator.pop();
+      }
+    } finally {
+      _exitDialogOpen = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return TvBackDispatcher(
+      onExitRequest: _confirmExit,
       child: TvEnvironment(
         child: MaterialApp.router(
           title: 'PiliTvPlus',
@@ -80,42 +98,40 @@ class _PiliTvAppState extends State<PiliTvApp> {
 }
 
 /// Rail artwork for a region id. Unknown regions use a generic video icon.
-({IconData icon, IconData selectedIcon}) _categoryIcons(int rid) =>
-    switch (rid) {
-      13 => (
-        icon: Icons.auto_awesome_outlined,
-        selectedIcon: Icons.auto_awesome,
-      ),
-      168 => (
-        icon: Icons.local_fire_department_outlined,
-        selectedIcon: Icons.local_fire_department,
-      ),
-      1 => (icon: Icons.animation_outlined, selectedIcon: Icons.animation),
-      129 => (icon: Icons.music_note_outlined, selectedIcon: Icons.music_note),
-      3 => (icon: Icons.library_music_outlined, selectedIcon: Icons.library_music),
-      155 => (icon: Icons.checkroom_outlined, selectedIcon: Icons.checkroom),
-      202 => (icon: Icons.newspaper_outlined, selectedIcon: Icons.newspaper),
-      5 => (
-        icon: Icons.theater_comedy_outlined,
-        selectedIcon: Icons.theater_comedy,
-      ),
-      211 => (icon: Icons.ramen_dining_outlined, selectedIcon: Icons.ramen_dining),
-      160 => (icon: Icons.local_cafe_outlined, selectedIcon: Icons.local_cafe),
-      119 => (icon: Icons.graphic_eq_outlined, selectedIcon: Icons.graphic_eq),
-      181 => (icon: Icons.theaters_outlined, selectedIcon: Icons.theaters),
-      23 => (icon: Icons.movie_outlined, selectedIcon: Icons.movie),
-      11 => (icon: Icons.live_tv_outlined, selectedIcon: Icons.live_tv),
-      177 => (icon: Icons.public_outlined, selectedIcon: Icons.public),
-      4 => (
-        icon: Icons.sports_esports_outlined,
-        selectedIcon: Icons.sports_esports,
-      ),
-      36 => (icon: Icons.school_outlined, selectedIcon: Icons.school),
-      _ => (
-        icon: Icons.video_collection_outlined,
-        selectedIcon: Icons.video_collection_outlined,
-      ),
-    };
+({IconData icon, IconData selectedIcon}) _categoryIcons(
+  int rid,
+) => switch (rid) {
+  13 => (icon: Icons.auto_awesome_outlined, selectedIcon: Icons.auto_awesome),
+  168 => (
+    icon: Icons.local_fire_department_outlined,
+    selectedIcon: Icons.local_fire_department,
+  ),
+  1 => (icon: Icons.animation_outlined, selectedIcon: Icons.animation),
+  129 => (icon: Icons.music_note_outlined, selectedIcon: Icons.music_note),
+  3 => (icon: Icons.library_music_outlined, selectedIcon: Icons.library_music),
+  155 => (icon: Icons.checkroom_outlined, selectedIcon: Icons.checkroom),
+  202 => (icon: Icons.newspaper_outlined, selectedIcon: Icons.newspaper),
+  5 => (
+    icon: Icons.theater_comedy_outlined,
+    selectedIcon: Icons.theater_comedy,
+  ),
+  211 => (icon: Icons.ramen_dining_outlined, selectedIcon: Icons.ramen_dining),
+  160 => (icon: Icons.local_cafe_outlined, selectedIcon: Icons.local_cafe),
+  119 => (icon: Icons.graphic_eq_outlined, selectedIcon: Icons.graphic_eq),
+  181 => (icon: Icons.theaters_outlined, selectedIcon: Icons.theaters),
+  23 => (icon: Icons.movie_outlined, selectedIcon: Icons.movie),
+  11 => (icon: Icons.live_tv_outlined, selectedIcon: Icons.live_tv),
+  177 => (icon: Icons.public_outlined, selectedIcon: Icons.public),
+  4 => (
+    icon: Icons.sports_esports_outlined,
+    selectedIcon: Icons.sports_esports,
+  ),
+  36 => (icon: Icons.school_outlined, selectedIcon: Icons.school),
+  _ => (
+    icon: Icons.video_collection_outlined,
+    selectedIcon: Icons.video_collection_outlined,
+  ),
+};
 
 /// Shell host: owns the nested router, mirrors its destination into the
 /// sidebar highlight and moves focus between the two panes.
@@ -221,7 +237,9 @@ class _TvShellPageState extends ConsumerState<TvShellPage> {
   /// shorter or reordered region list can otherwise leave the sidebar and the
   /// content pane disagreeing. Re-keying the router and passing a remapped
   /// `homeIndex` avoids that class of bug entirely.
-  List<CategorySection> _resolveSections(List<CategorySection> providerSections) {
+  List<CategorySection> _resolveSections(
+    List<CategorySection> providerSections,
+  ) {
     final String nextKey = sectionKeyOf(providerSections);
     if (nextKey != _sectionKey) {
       // Before the first list is applied there is no nested router state to
@@ -271,8 +289,7 @@ class _TvShellPageState extends ConsumerState<TvShellPage> {
     // its IndexedStack) right after startup.
     final List<CategorySection> sections = _resolveSections(
       dedupeCategorySections(
-        ref.watch(categorySectionsProvider).value ??
-            builtInCategorySections,
+        ref.watch(categorySectionsProvider).value ?? builtInCategorySections,
       ),
     );
 
@@ -283,10 +300,10 @@ class _TvShellPageState extends ConsumerState<TvShellPage> {
       key: _tabsKey,
       routes: _destinations(sections),
       // Tabs are home + regions; "mine" is no longer an index here.
-      homeIndex: indexFor(_activeDestination, sections).clamp(
-        0,
-        sections.length,
-      ),
+      homeIndex: indexFor(
+        _activeDestination,
+        sections,
+      ).clamp(0, sections.length),
       lazyLoad: true,
       duration: Duration.zero,
       builder: (BuildContext context, Widget child) => _TabsShellView(

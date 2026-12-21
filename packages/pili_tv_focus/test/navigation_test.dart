@@ -198,6 +198,30 @@ void main() {
       await _press(tester, LogicalKeyboardKey.escape);
       expect(backs, 1);
     });
+
+    testWidgets('root back asks the host to confirm exit', (
+      WidgetTester tester,
+    ) async {
+      int exits = 0;
+      await tester.pumpWidget(
+        TvBackDispatcher(
+          onExitRequest: () => exits++,
+          child: _host(
+            TvFocusable(
+              child: const SizedBox(
+                width: 200,
+                height: 80,
+                child: Text('root'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _press(tester, LogicalKeyboardKey.escape);
+      expect(exits, 1);
+    });
   });
 }
 

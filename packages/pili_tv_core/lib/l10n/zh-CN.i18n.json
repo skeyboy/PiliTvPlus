@@ -33,7 +33,11 @@
     "error": "加载失败",
     "retry": "重试",
     "more": "查看更多",
-    "end": "已经到底了"
+    "end": "已经到底了",
+    "exitConfirmTitle": "退出应用？",
+    "exitConfirmMessage": "确定要退出哔哩 TV 吗？",
+    "exit": "退出",
+    "cancel": "取消"
   },
   "home": {
     "title": "为你推荐",
