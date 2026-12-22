@@ -117,20 +117,39 @@ mixin _FeedPaging {
         // hasMore from the furthest page so focus-driven loadMore() never
         // rewinds to an already-fetched page and requests it twice.
         final bool newest = result.page >= current.page;
+        // An empty page is terminal even when the upstream size heuristic says
+        // otherwise. Without this, a short feed can keep asking for pages that
+        // will never produce another card.
+        final bool hasMore = newest
+            ? result.hasMore && result.items.isNotEmpty
+            : current.hasMore;
         state = HomeFeedState(
           items: flat,
           pages: pages,
           page: newest ? result.page : current.page,
-          hasMore: newest ? result.hasMore : current.hasMore,
-          isLoading: false,
-          isLoadingMore: false,
+          hasMore: hasMore,
+          // A watchPage stream emits cached data first and the network merge
+          // second. Keep the in-flight flag until the whole stream finishes;
+          // clearing it on the cached emission lets the next focus event call
+          // loadMore() while the network request is still running.
+          isLoading: current.isLoading,
+          isLoadingMore: current.isLoadingMore,
         );
       }
+      if (!ref.mounted) return;
+      final HomeFeedState current = state;
+      // Only the page owning the in-flight request may release its lock. A
+      // late page-one stream must not unlock a newer loadMore request.
+      state = current.copyWith(
+        isLoading: page == 1 ? false : current.isLoading,
+        isLoadingMore: page == current.page ? false : current.isLoadingMore,
+      );
     } catch (error) {
       if (!ref.mounted) return;
-      state = state.copyWith(
-        isLoading: false,
-        isLoadingMore: false,
+      final HomeFeedState current = state;
+      state = current.copyWith(
+        isLoading: page == 1 ? false : current.isLoading,
+        isLoadingMore: page == current.page ? false : current.isLoadingMore,
         error: error,
       );
     }

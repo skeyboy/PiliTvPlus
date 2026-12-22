@@ -45,6 +45,8 @@ class _ScriptedNotifier extends HomeFeedNotifier {
 
   void fail(int page, Object error) => _controllers[page]!.addError(error);
 
+  void closePage(int page) => _controllers[page]!.close();
+
   void closeAll() {
     for (final StreamController<FeedPage> controller in _controllers.values) {
       if (!controller.isClosed) controller.close();
@@ -83,13 +85,15 @@ void main() {
       notifier.emit(1, <String>['a', 'b'], hasMore: true);
       await _pump();
       expect(_ids(notifier.state), <String>['a', 'b']);
-      expect(notifier.state.isLoading, isFalse);
+      // The cached slice is visible, but the network merge is still in flight.
+      expect(notifier.state.isLoading, isTrue);
       expect(notifier.state.page, 1);
 
       notifier.emit(1, <String>['a', 'b', 'c'], hasMore: true);
       notifier.closeAll();
       await loading;
       expect(_ids(notifier.state), <String>['a', 'b', 'c']);
+      expect(notifier.state.isLoading, isFalse);
       expect(notifier.requested, <int>[1]);
     },
   );
@@ -128,29 +132,79 @@ void main() {
     },
   );
 
-  test('late page-one emission does not rewind cursor or hasMore', () async {
+  test(
+    'cached emission keeps loadMore locked until the network stream closes',
+    () async {
+      final Future<void> loading = notifier.load();
+      notifier.emit(1, <String>['a'], hasMore: true);
+      await _pump();
+      expect(notifier.state.isLoading, isTrue);
+
+      // A focus event on the one visible row must not start page two while
+      // page one's cached slice is already on screen but its network merge is
+      // still running.
+      await notifier.loadMore();
+      expect(notifier.requested, <int>[1]);
+
+      notifier.closeAll();
+      await loading;
+      expect(notifier.state.isLoading, isFalse);
+
+      final Future<void> more = notifier.loadMore();
+      expect(notifier.requested, <int>[1, 2]);
+      notifier.emit(2, <String>['b'], hasMore: false);
+      notifier.closeAll();
+      await more;
+    },
+  );
+
+  test('empty page is terminal even when upstream says hasMore', () async {
     final Future<void> loading = notifier.load();
     notifier.emit(1, <String>['a'], hasMore: true);
-    await _pump();
+    notifier.closeAll();
+    await loading;
 
     final Future<void> more = notifier.loadMore();
-    notifier.emit(2, <String>['b'], hasMore: false);
-    await _pump();
-    expect(notifier.state.page, 2);
-    expect(notifier.state.hasMore, isFalse);
-
-    // Page 1's network merge arrives after page 2 was already consumed.
-    notifier.emit(1, <String>['a', 'a2'], hasMore: true);
-    await _pump();
-
-    expect(notifier.state.page, 2);
-    expect(notifier.state.hasMore, isFalse);
-
+    notifier.emit(2, <String>[], hasMore: true);
     notifier.closeAll();
-    await Future.wait(<Future<void>>[loading, more]);
-    expect(_ids(notifier.state), <String>['a', 'a2', 'b']);
-    expect(notifier.state.page, 2);
+    await more;
+
+    expect(notifier.state.hasMore, isFalse);
+    await notifier.loadMore();
+    expect(notifier.requested, <int>[1, 2]);
   });
+
+  test(
+    'cached page two keeps the append lock until its stream closes',
+    () async {
+      final Future<void> loading = notifier.load();
+      notifier.emit(1, <String>['a'], hasMore: true);
+      notifier.closePage(1);
+      await loading;
+
+      final Future<void> more = notifier.loadMore();
+      notifier.emit(2, <String>['b'], hasMore: true);
+      await _pump();
+      expect(_ids(notifier.state), <String>['a', 'b']);
+      expect(notifier.state.page, 2);
+      expect(notifier.state.isLoadingMore, isTrue);
+
+      // Focusing the newly visible last row again must not start page three
+      // while page two's network merge is still in flight.
+      await notifier.loadMore();
+      expect(notifier.requested, <int>[1, 2]);
+
+      notifier.emit(2, <String>['b', 'b2'], hasMore: false);
+      notifier.closePage(2);
+      await more;
+      expect(_ids(notifier.state), <String>['a', 'b', 'b2']);
+      expect(notifier.state.hasMore, isFalse);
+      expect(notifier.state.isLoadingMore, isFalse);
+
+      await notifier.loadMore();
+      expect(notifier.requested, <int>[1, 2]);
+    },
+  );
 
   test(
     'first-page error is surfaced and retry re-subscribes page one',
@@ -211,6 +265,41 @@ void main() {
     );
     await tester.pump();
 
+    expect(widgetNotifier.requested, <int>[1]);
+  });
+
+  testWidgets('one-row end-of-feed grid does not prefetch page two', (
+    WidgetTester tester,
+  ) async {
+    await LocaleSettings.setLocale(AppLocale.en);
+    final _ScriptedNotifier widgetNotifier = _ScriptedNotifier();
+    final ProviderContainer widgetContainer = ProviderContainer(
+      overrides: [
+        homeFeedProvider(FeedTab.recommend).overrideWith(() => widgetNotifier),
+      ],
+    );
+    addTearDown(() {
+      widgetNotifier.closeAll();
+      widgetContainer.dispose();
+    });
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: widgetContainer,
+        child: const MaterialApp(
+          home: Scaffold(body: TvHomeFeedPage(tab: FeedTab.recommend)),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(widgetNotifier.requested, <int>[1]);
+
+    widgetNotifier.emit(1, <String>['a', 'b', 'c', 'd'], hasMore: false);
+    widgetNotifier.closeAll();
+    await tester.pumpAndSettle();
+
+    // The first card autofocuses. In a one-row grid it is also in the last row,
+    // but an exhausted feed must not call loadMore at all.
     expect(widgetNotifier.requested, <int>[1]);
   });
 }

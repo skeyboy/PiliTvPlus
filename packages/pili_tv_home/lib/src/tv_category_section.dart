@@ -174,7 +174,7 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
           child: Focus(
             focusNode: _gridScopeNode,
             canRequestFocus: false,
-            child: _buildGrid(feed.items, key),
+            child: _buildGrid(feed.items, key, feed.hasMore),
           ),
         ),
         if (feed.error != null) _buildInlineError(feed.error, key),
@@ -308,27 +308,31 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
     );
   }
 
-  Widget _buildGrid(List<VideoCardModel> videos, CategoryFeedKey key) =>
-      ValueListenableBuilder<int>(
-        valueListenable: TvLayoutSettings.gridColumns,
-        builder: (BuildContext context, int columns, Widget? _) =>
-            TvGrid<VideoCardModel>(
-              items: videos,
-              crossAxisCount: columns,
-              spacing: TvLayoutSettings.spacingFor(columns),
-              childAspectRatio: TvLayoutSettings.aspectRatioFor(columns),
-              firstNode: _gridFirstNode,
-              onExitUp: () => _railController.focusSelected(),
-              onItemFocused: (int index) => _onItemFocused(index, videos, key),
-              onItemActivate: (int index) => _activate(videos[index]),
-              itemBuilder:
-                  (BuildContext context, VideoCardModel video, int index) =>
-                      TvVideoCard(
-                        data: _cardData(video),
-                        onTap: () => _activate(video),
-                      ),
-            ),
-      );
+  Widget _buildGrid(
+    List<VideoCardModel> videos,
+    CategoryFeedKey key,
+    bool hasMore,
+  ) => ValueListenableBuilder<int>(
+    valueListenable: TvLayoutSettings.gridColumns,
+    builder: (BuildContext context, int columns, Widget? _) =>
+        TvGrid<VideoCardModel>(
+          items: videos,
+          crossAxisCount: columns,
+          spacing: TvLayoutSettings.spacingFor(columns),
+          childAspectRatio: TvLayoutSettings.aspectRatioFor(columns),
+          firstNode: _gridFirstNode,
+          onExitUp: () => _railController.focusSelected(),
+          onItemFocused: (int index) =>
+              _onItemFocused(index, videos, key, hasMore),
+          onItemActivate: (int index) => _activate(videos[index]),
+          itemBuilder:
+              (BuildContext context, VideoCardModel video, int index) =>
+                  TvVideoCard(
+                    data: _cardData(video),
+                    onTap: () => _activate(video),
+                  ),
+        ),
+  );
 
   TvVideoCardData _cardData(VideoCardModel video) {
     final String author = video.author.trim();
@@ -348,12 +352,13 @@ class _TvCategorySectionState extends ConsumerState<TvCategorySection> {
     int index,
     List<VideoCardModel> videos,
     CategoryFeedKey key,
+    bool hasMore,
   ) {
-    // Entering the last row prefetches the next page from any direction; the
-    // provider guards against duplicate or end-of-feed requests. Row maths
-    // follow the live column count, not a fixed tail threshold.
+    // Entering the last row prefetches the next page from any direction, but a
+    // one-row/end-of-feed grid must not even call into the paging layer. Row
+    // maths follow the live column count, not a fixed tail threshold.
     final int columns = TvLayoutSettings.gridColumns.value;
-    if (isInLastRow(index, videos.length, columns)) {
+    if (hasMore && isInLastRow(index, videos.length, columns)) {
       ref.read(categoryFeedProvider(key).notifier).loadMore();
     }
     TvBackdropScope.maybeOf(

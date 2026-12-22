@@ -204,7 +204,7 @@ class _TvHomeFeedPageState extends ConsumerState<TvHomeFeedPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Expanded(child: _buildGrid(feed.items)),
+        Expanded(child: _buildGrid(feed.items, feed.hasMore)),
         if (feed.error != null) _buildInlineError(feed.error),
         _buildFooter(feed),
       ],
@@ -336,26 +336,28 @@ class _TvHomeFeedPageState extends ConsumerState<TvHomeFeedPage> {
     );
   }
 
-  Widget _buildGrid(List<VideoCardModel> videos) => ValueListenableBuilder<int>(
-    valueListenable: TvLayoutSettings.gridColumns,
-    builder: (BuildContext context, int columns, Widget? _) =>
-        TvGrid<VideoCardModel>(
-          items: videos,
-          crossAxisCount: columns,
-          spacing: TvLayoutSettings.spacingFor(columns),
-          childAspectRatio: TvLayoutSettings.aspectRatioFor(columns),
-          onItemFocused: (int index) => _onItemFocused(index, videos),
-          onExitUp: () =>
-              TvHomeRailScope.of(context).controller.focusSelected(),
-          onItemActivate: (int index) => _activate(videos[index]),
-          itemBuilder:
-              (BuildContext context, VideoCardModel video, int index) =>
-                  TvVideoCard(
-                    data: _cardData(video),
-                    onTap: () => _activate(video),
-                  ),
-        ),
-  );
+  Widget _buildGrid(List<VideoCardModel> videos, bool hasMore) =>
+      ValueListenableBuilder<int>(
+        valueListenable: TvLayoutSettings.gridColumns,
+        builder: (BuildContext context, int columns, Widget? _) =>
+            TvGrid<VideoCardModel>(
+              items: videos,
+              crossAxisCount: columns,
+              spacing: TvLayoutSettings.spacingFor(columns),
+              childAspectRatio: TvLayoutSettings.aspectRatioFor(columns),
+              onItemFocused: (int index) =>
+                  _onItemFocused(index, videos, hasMore),
+              onExitUp: () =>
+                  TvHomeRailScope.of(context).controller.focusSelected(),
+              onItemActivate: (int index) => _activate(videos[index]),
+              itemBuilder:
+                  (BuildContext context, VideoCardModel video, int index) =>
+                      TvVideoCard(
+                        data: _cardData(video),
+                        onTap: () => _activate(video),
+                      ),
+            ),
+      );
 
   TvVideoCardData _cardData(VideoCardModel video) {
     final String author = video.author.trim();
@@ -371,12 +373,12 @@ class _TvHomeFeedPageState extends ConsumerState<TvHomeFeedPage> {
     );
   }
 
-  void _onItemFocused(int index, List<VideoCardModel> videos) {
+  void _onItemFocused(int index, List<VideoCardModel> videos, bool hasMore) {
     // Row maths must follow the live density, not the compile-time default.
-    // Entering the last row prefetches the next page from any direction; the
-    // provider guards against duplicate or end-of-feed requests.
+    // Entering the last row prefetches the next page from any direction, but a
+    // one-row/end-of-feed grid must not even call into the paging layer.
     final int columns = TvLayoutSettings.gridColumns.value;
-    if (isInLastRow(index, videos.length, columns)) {
+    if (hasMore && isInLastRow(index, videos.length, columns)) {
       ref.read(homeFeedProvider(widget.tab).notifier).loadMore();
     }
     // The cover only stays behind the page while the remote is on the first
